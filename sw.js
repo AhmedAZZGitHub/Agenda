@@ -1,11 +1,12 @@
 // sw.js - Service Worker pour Application Agenda Bac PWA
-const CACHE_NAME = "agenda-bac-v21.2";
+const CACHE_NAME = "agenda-bac-v21.3";
 
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
   "./css/styles.css",
+  "./js/repartition.js",
   "./js/arabic-knowledge.js",
   "./js/jarvis-engine.js",
   "./icons/icon-192.png",

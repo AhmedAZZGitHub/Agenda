@@ -116,7 +116,7 @@ function initApp() {
   // Enregistrement proactif du Service Worker PWA
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=21.1")
+      .register("./sw.js?v=21.3")
       .then((reg) => {
         console.log("PWA Service Worker actif:", reg.scope);
       })
