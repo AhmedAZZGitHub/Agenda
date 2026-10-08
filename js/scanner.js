@@ -18,10 +18,9 @@ export function getScannerApiKey() {
 }
 
 export function getScannerModelName() {
-  return (
-    localStorage.getItem("gemini_model_name") ||
-    "gemini-3.6-flash"
-  );
+  const saved = localStorage.getItem("gemini_model_name");
+  if (saved && saved !== "gemini-2.0-flash") return saved;
+  return "gemini-2.5-flash";
 }
 
 /**
@@ -163,15 +162,8 @@ export async function launchAiScheduleScan() {
 
   const apiKey = getScannerApiKey();
   if (!apiKey) {
-    const proceed = confirm(
-      "🔑 Clé API Google Gemini requise pour la Vision IA :\n\n" +
-      "Pour analyser vos photos d'emploi du temps avec l'IA, veuillez configurer votre clé API Google Gemini (100% gratuite sur https://aistudio.google.com/app/apikey).\n\n" +
-      "👉 Cliquez sur OK pour ouvrir les paramètres et coller votre clé."
-    );
-    if (proceed) {
-      if (window.promptSetAiApiKey) window.promptSetAiApiKey();
-      else if (window.openAiSettingsModal) window.openAiSettingsModal();
-    }
+    if (window.openAiSettingsModal) window.openAiSettingsModal();
+    else if (window.promptSetAiApiKey) window.promptSetAiApiKey();
     return;
   }
 
@@ -195,12 +187,11 @@ export async function launchAiScheduleScan() {
         const primaryModel = getScannerModelName();
         const fallbackModels = [
           primaryModel,
-          "gemini-3.6-flash",
-          "gemini-3.7-flash",
-          "gemini-3.1-pro",
+          "gemini-2.5-flash",
           "gemini-2.5-pro",
-          "gemini-2.0-flash",
-        ].filter((m, i, arr) => arr.indexOf(m) === i);
+          "gemini-1.5-flash",
+          "gemini-1.5-pro",
+        ].filter((m, i, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === i);
 
         let responseData = null;
         let lastError = null;
@@ -241,41 +232,46 @@ Format des champs :
 - "type" : "Lycée".`;
 
         for (const model of fallbackModels) {
-          try {
-            const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
-            const res = await fetch(url, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                contents: [
-                  {
-                    parts: [
-                      { text: promptText },
-                      {
-                        inlineData: {
-                          mimeType: selectedScanFile.type || "image/jpeg",
-                          data: base64Data,
+          const endpoints = ["v1beta", "v1"];
+          for (const apiVer of endpoints) {
+            try {
+              const url = `https://generativelanguage.googleapis.com/${apiVer}/models/${model}:generateContent?key=${apiKey}`;
+              const res = await fetch(url, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  contents: [
+                    {
+                      parts: [
+                        { text: promptText },
+                        {
+                          inlineData: {
+                            mimeType: selectedScanFile.type || "image/jpeg",
+                            data: base64Data,
+                          },
                         },
-                      },
-                    ],
+                      ],
+                    },
+                  ],
+                  generationConfig: {
+                    temperature: 0.1,
                   },
-                ],
-                generationConfig: {
-                  temperature: 0.1,
-                },
-              }),
-            });
+                }),
+              });
 
-            if (res.ok) {
-              responseData = await res.json();
-              break;
-            } else {
-              const errBody = await res.json().catch(() => ({}));
-              lastError = errBody.error?.message || `HTTP ${res.status}`;
+              if (res.ok) {
+                responseData = await res.json();
+                localStorage.setItem("gemini_model_name", model);
+                break;
+              } else {
+                const errBody = await res.json().catch(() => ({}));
+                lastError = errBody.error?.message || `HTTP ${res.status}`;
+              }
+            } catch (fetchErr) {
+              lastError = fetchErr.message;
             }
-          } catch (fetchErr) {
-            lastError = fetchErr.message;
           }
+          if (responseData) break;
         }
 
         if (!responseData) {
@@ -335,15 +331,9 @@ Format des champs :
         hideLoading();
         console.error("Erreur Vision IA:", innerErr);
         if (innerErr.message.includes("blocked") || innerErr.message.includes("403") || innerErr.message.includes("PERMISSION_DENIED")) {
-          const proceed = confirm(
-            "⚠️ Clé API Google Gemini requise pour la Vision IA :\n\n" +
-            "La clé par défaut du projet ne dispose pas des droits d'accès à l'API Vision (Erreur 403: API_KEY_SERVICE_BLOCKED).\n\n" +
-            "👉 Voulez-vous coller votre propre clé API gratuite Google (obtenue en 30 secondes sur https://aistudio.google.com) pour scanner vos emplois du temps ?"
-          );
-          if (proceed) {
-            if (window.promptSetAiApiKey) window.promptSetAiApiKey();
-            else if (window.openAiSettingsModal) window.openAiSettingsModal();
-          }
+          alert("⚠️ Clé API requise ou restreinte (Erreur 403: PERMISSION_DENIED).\nVeuillez vérifier ou enregistrer votre clé Google Gemini dans les paramètres.");
+          if (window.openAiSettingsModal) window.openAiSettingsModal();
+          else if (window.promptSetAiApiKey) window.promptSetAiApiKey();
         } else {
           alert("⚠️ Erreur lors de l'analyse par l'IA :\n" + innerErr.message + "\n\n💡 Vérifiez votre clé API Google Gemini dans les paramètres ou réessayez avec une photo plus nette.");
         }

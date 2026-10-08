@@ -802,6 +802,9 @@ export async function onParentSelectChild(sUid) {
 export function detachAllDataListeners() {
   state.activeDataListeners.forEach(({ refPath, callback }) => off(refPath, callback));
   state.activeDataListeners = [];
+  if (window.detachGoalsFirebaseListener) {
+    window.detachGoalsFirebaseListener();
+  }
 }
 
 export function attachStudentDataListeners(sUid) {
@@ -847,6 +850,11 @@ export function attachStudentDataListeners(sUid) {
     render();
   });
   state.activeDataListeners.push({ refPath: seancesTodosRef, callback: onSeancesTodos });
+
+  // Écouteur en direct des Objectifs Multi-Échelles : users/${sUid}/repartition_goals
+  if (window.attachGoalsFirebaseListener) {
+    window.attachGoalsFirebaseListener(sUid);
+  }
 }
 
 export function resetToOwnSchedule() {

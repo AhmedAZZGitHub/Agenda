@@ -117,7 +117,10 @@
       if (id === "gradesOverlay" && window.switchTrimester) window.switchTrimester(window.state ? window.state.currentTrimester : "trim1");
       if (id === "examsOverlay" && window.renderExams) window.renderExams();
       if (id === "timerOverlay" && window.renderTimer) window.renderTimer();
-      if (id === "statsOverlay" && window.renderStatsData) window.renderStatsData();
+      if (id === "statsOverlay") {
+        if (window.renderStatsData) window.renderStatsData();
+        if (window.renderGoals) window.renderGoals();
+      }
     };
     window.closeOverlay = function (id) {
       var el = document.getElementById(id);
@@ -130,6 +133,16 @@
     window.closeModal = function (id) {
       var el = document.getElementById(id);
       if (el) el.style.display = "none";
+    };
+    window.openModalAddGoal = function () {
+      if (window.openModalAddGoalImpl) {
+        window.openModalAddGoalImpl();
+      } else {
+        window.openModal("modalAddGoal");
+      }
+    };
+    window.closeModalAddGoal = function () {
+      window.closeModal("modalAddGoal");
     };
     window.openBacArchiveOverlay = function () {
       window.openOverlay("bacArchiveOverlay");
@@ -150,6 +163,7 @@
     window.openStats = function () {
       window.openOverlay("statsOverlay");
       if (window.renderStatsData) window.renderStatsData();
+      if (window.renderGoals) window.renderGoals();
     };
     window.onFreqChange = function (val) {
       var b = document.getElementById("singleDateBox");
@@ -174,7 +188,7 @@
       if (viewImport) viewImport.style.display = tab === "import" ? "flex" : "none";
     };
   </script>
-  <link rel="stylesheet" href="css/styles.css?v=21.1" />
+  <link rel="stylesheet" href="css/styles.css?v=21.2" />
 </head>
 
 <body class="dark-mode">
@@ -730,12 +744,12 @@
     </div>
   </div>
 
-  <!-- OVERLAY REPARTITION -->
-  <div class="fullscreen-overlay" id="statsOverlay">
+  <!-- OVERLAY REPARTITION (VIEW-REPARTITION) -->
+  <div class="fullscreen-overlay view-repartition" id="statsOverlay">
     <div class="overlay-header">
       <div>
-        <div class="overlay-title">📊 Répartition des Heures d'Étude</div>
-        <div style="font-size: 13px; color: var(--muted); margin-top: 3px">Suivi du volume de travail personnel</div>
+        <div class="overlay-title">📊 Répartition & Objectifs Stratégiques</div>
+        <div style="font-size: 13px; color: var(--muted); margin-top: 3px">Suivi du volume de travail et défis multi-échelles</div>
       </div>
       <div style="display: flex; gap: 10px; align-items: center">
         <select id="statsFilterType" class="input" onchange="window.renderStatsData()"
@@ -747,8 +761,241 @@
         <button class="btn-close" onclick="window.closeOverlay('statsOverlay')">Fermer ✕</button>
       </div>
     </div>
-    <div style="display: flex; flex-direction: column; gap: 14px; max-width: 850px; margin: 0 auto; width: 100%;"
-      id="statsContent"></div>
+
+    <div class="repartition-main-layout">
+      <!-- HAUT : Statistiques globales & ventilation du temps de travail -->
+      <section class="repartition-top-section" id="repartitionStatsSection">
+        <div class="section-title-tag">
+          <span>📈 Synthèse & Ventilation du Travail</span>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 14px; width: 100%;" id="statsContent"></div>
+      </section>
+
+      <!-- SÉPARATEUR ÉLÉGANT AVEC GLOW -->
+      <div class="repartition-section-divider">
+        <div class="divider-line"></div>
+        <div class="divider-badge">🎯 MODULE OBJECTIFS MULTI-ÉCHELLES</div>
+        <div class="divider-line"></div>
+      </div>
+
+      <!-- BAS : Section 🎯 Mes Objectifs & Défis Tactiques -->
+      <section class="repartition-goals-section" id="repartitionGoalsSection">
+        <div class="goals-section-header">
+          <div class="goals-title-group">
+            <div class="goals-section-title">
+              <span>🎯 Mes Objectifs & Défis Tactiques</span>
+              <span class="goals-count-pill" id="goalsTotalCountPill">0 actif(s)</span>
+            </div>
+            <div class="goals-section-subtitle">
+              Planifiez, personnalisez et validez vos défis au jour le jour, au mois ou par séance d'étude.
+            </div>
+          </div>
+
+          <div class="goals-controls-group">
+            <!-- Filtres rapides par portée -->
+            <div class="goals-scope-filters" id="goalsScopeFilterGroup">
+              <button type="button" class="goals-scope-btn active" data-scope="all" onclick="window.filterGoalsByScope('all')">Tous</button>
+              <button type="button" class="goals-scope-btn" data-scope="jour" onclick="window.filterGoalsByScope('jour')">📅 Du Jour</button>
+              <button type="button" class="goals-scope-btn" data-scope="mois" onclick="window.filterGoalsByScope('mois')">🗓️ Du Mois</button>
+              <button type="button" class="goals-scope-btn" data-scope="seance" onclick="window.filterGoalsByScope('seance')">⚡ De la Séance</button>
+            </div>
+
+            <!-- Bouton d'action mis en valeur -->
+            <button type="button" class="btn-add-goal-highlight" onclick="window.openModalAddGoal()">
+              <span class="btn-icon">➕</span>
+              <span>Nouvel Objectif</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Grille responsive affichant les cartes d'objectifs -->
+        <div id="goalsGridContainer" class="goals-grid-container">
+          <!-- Injecté dynamiquement par js/repartition.js -->
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- MODALE D'AJOUT D'OBJECTIF (#modalAddGoal) -->
+  <div class="modal modal-goal-overlay" id="modalAddGoal">
+    <div class="modal-box modal-goal-card">
+      <div class="modal-header-row">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <div class="modal-icon-badge">🎯</div>
+          <div>
+            <h3 class="modal-title">Nouvel Objectif & Défi Tactique</h3>
+            <p class="modal-subtitle">Personnalisez votre défi par échelle et mode de progression</p>
+          </div>
+        </div>
+        <button type="button" class="btn-modal-close" onclick="window.closeModalAddGoal()">✕</button>
+      </div>
+
+      <form id="formAddGoal" onsubmit="window.saveNewGoal(event)">
+        <!-- 1. PORTÉE DE L'OBJECTIF -->
+        <div class="form-group-block">
+          <label class="form-label-styled">Portée temporelle du défi</label>
+          <div class="scope-radio-grid">
+            <label class="scope-radio-pill">
+              <input type="radio" name="goalScopeInput" value="jour" checked onchange="window.onGoalScopeChange('jour')" />
+              <div class="pill-content">
+                <span class="pill-ico">📅</span>
+                <span class="pill-txt">Du Jour</span>
+              </div>
+            </label>
+            <label class="scope-radio-pill">
+              <input type="radio" name="goalScopeInput" value="mois" onchange="window.onGoalScopeChange('mois')" />
+              <div class="pill-content">
+                <span class="pill-ico">🗓️</span>
+                <span class="pill-txt">Du Mois</span>
+              </div>
+            </label>
+            <label class="scope-radio-pill">
+              <input type="radio" name="goalScopeInput" value="seance" onchange="window.onGoalScopeChange('seance')" />
+              <div class="pill-content">
+                <span class="pill-ico">⚡</span>
+                <span class="pill-txt">De la Séance</span>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- 2. TITRE DU DÉFI -->
+        <div class="form-group-block">
+          <label class="form-label-styled" for="goalTitleInput">Intitulé de l'objectif <span class="req-star">*</span></label>
+          <input type="text" id="goalTitleInput" class="input input-goal-title" 
+            placeholder="Ex: Terminer les 3 exercices d'analyse, 3h d'étude physique..." required autocomplete="off" />
+          
+          <!-- Suggestions rapides -->
+          <div class="quick-title-chips">
+            <button type="button" class="quick-chip" onclick="window.applyQuickGoalTitle('📐 Terminer les 3 exercices d\'analyse')">📐 3 exercices d'analyse</button>
+            <button type="button" class="quick-chip" onclick="window.applyQuickGoalTitle('🔬 2h synthèse Physique-Chimie')">🔬 2h synthèse physique</button>
+            <button type="button" class="quick-chip" onclick="window.applyQuickGoalTitle('⚡ Valider les formules clés')">⚡ Valider les formules</button>
+            <button type="button" class="quick-chip" onclick="window.applyQuickGoalTitle('💻 Résoudre l\'épreuve pratique Informatique')">💻 Épreuve Info</button>
+          </div>
+        </div>
+
+        <!-- 3. MATIÈRE ASSOCIÉE -->
+        <div class="form-group-block">
+          <label class="form-label-styled" for="goalSubjectSelect">Matière ou domaine</label>
+          <select id="goalSubjectSelect" class="input">
+            <option value="Général">🌐 Général / Multi-matières</option>
+            <option value="Mathématiques">📐 Mathématiques</option>
+            <option value="Sciences Physiques">🔬 Sciences Physiques</option>
+            <option value="Sciences SVT">🧬 Sciences SVT</option>
+            <option value="Informatique">💻 Informatique</option>
+            <option value="Philosophie">🧠 Philosophie</option>
+            <option value="Arabe">📖 Arabe</option>
+            <option value="Français">🇫🇷 Français</option>
+            <option value="Anglais">🇬🇧 Anglais</option>
+          </select>
+        </div>
+
+        <!-- 4. MODE D'AFFICHAGE PRÉFÉRÉ PAR L'ÉLÈVE -->
+        <div class="form-group-block">
+          <label class="form-label-styled">Mode d'affichage & suivi préféré</label>
+          <div class="display-modes-grid">
+            <label class="mode-card-radio">
+              <input type="radio" name="goalDisplayModeInput" value="percent" checked onchange="window.onGoalDisplayModeChange('percent')" />
+              <div class="mode-card-box">
+                <div class="mode-icon">📊</div>
+                <div class="mode-info">
+                  <div class="mode-name">Pourcentage (%)</div>
+                  <div class="mode-desc">Barre néon & complétion à 100%</div>
+                </div>
+              </div>
+            </label>
+
+            <label class="mode-card-radio">
+              <input type="radio" name="goalDisplayModeInput" value="stars" onchange="window.onGoalDisplayModeChange('stars')" />
+              <div class="mode-card-box">
+                <div class="mode-icon">⭐</div>
+                <div class="mode-info">
+                  <div class="mode-name">Étoiles (1 à 5 ★)</div>
+                  <div class="mode-desc">Niveaux cliquables de maîtrise</div>
+                </div>
+              </div>
+            </label>
+
+            <label class="mode-card-radio">
+              <input type="radio" name="goalDisplayModeInput" value="time" onchange="window.onGoalDisplayModeChange('time')" />
+              <div class="mode-card-box">
+                <div class="mode-icon">⏱️</div>
+                <div class="mode-info">
+                  <div class="mode-name">Répartition du temps</div>
+                  <div class="mode-desc">Compteur minutes/heures (ex: 45 / 120 min)</div>
+                </div>
+              </div>
+            </label>
+          </div>
+        </div>
+
+        <!-- 5. VALEUR CIBLE DYNAMIQUE SELON LE MODE CHOISI -->
+        <div class="form-group-block" id="goalTargetValueWrapper">
+          <label class="form-label-styled" id="goalTargetLabel">🎯 Cible à atteindre</label>
+          
+          <!-- Pourcentage : info -->
+          <div id="goalTargetPercentBox" class="target-sub-box">
+            <div class="target-note-badge">
+              <span>🚀</span> L'objectif se validera automatiquement dès que vous atteindrez <b>100%</b> de progression.
+            </div>
+          </div>
+
+          <!-- Étoiles : choix du nombre d'étoiles cibles (défaut: 5) -->
+          <div id="goalTargetStarsBox" class="target-sub-box" style="display: none;">
+            <div style="display: flex; align-items: center; gap: 12px;">
+              <select id="goalTargetStarsInput" class="input" style="max-width: 170px; font-weight: 800;">
+                <option value="5" selected>5 étoiles (★★★★★)</option>
+                <option value="4">4 étoiles (★★★★)</option>
+                <option value="3">3 étoiles (★★★)</option>
+              </select>
+              <span style="font-size: 12px; color: var(--muted);">Validation automatique à l'obtention de la dernière étoile</span>
+            </div>
+          </div>
+
+          <!-- Temps : choix en minutes avec presets rapides -->
+          <div id="goalTargetTimeBox" class="target-sub-box" style="display: none;">
+            <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 8px;">
+              <input type="number" id="goalTargetMinutesInput" class="input" style="width: 100px; text-align: center; font-weight: 900;" min="15" max="600" step="15" value="120" />
+              <span style="font-weight: 800; font-size: 13px;">minutes au total</span>
+            </div>
+            <div class="time-preset-chips-wrap">
+              <button type="button" class="time-preset-chip" data-mins="30" onclick="window.setQuickGoalMinutes(30)">30 min</button>
+              <button type="button" class="time-preset-chip" data-mins="45" onclick="window.setQuickGoalMinutes(45)">45 min</button>
+              <button type="button" class="time-preset-chip" data-mins="60" onclick="window.setQuickGoalMinutes(60)">1h</button>
+              <button type="button" class="time-preset-chip" data-mins="90" onclick="window.setQuickGoalMinutes(90)">1h 30m</button>
+              <button type="button" class="time-preset-chip active" data-mins="120" onclick="window.setQuickGoalMinutes(120)">2h (120m)</button>
+              <button type="button" class="time-preset-chip" data-mins="180" onclick="window.setQuickGoalMinutes(180)">3h</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 6. DEADLINE / ÉCHÉANCE PRÉCISE AVEC HEURE LIMITE -->
+        <div class="form-group-block">
+          <label class="form-label-styled">Échéance & Heure limite précise</label>
+          <div class="deadline-inputs-grid">
+            <div style="flex: 1;">
+              <span style="font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; display: block;">Date limite :</span>
+              <input type="date" id="goalDeadlineDateInput" class="input" style="width: 100%;" required />
+            </div>
+            <div style="width: 140px;">
+              <span style="font-size: 11px; font-weight: 700; color: var(--muted); margin-bottom: 4px; display: block;">Heure limite :</span>
+              <input type="time" id="goalDeadlineTimeInput" class="input" style="width: 100%; text-align: center;" required value="22:00" />
+            </div>
+          </div>
+        </div>
+
+        <!-- BOUTONS D'ACTION DU FORMULAIRE -->
+        <div class="modal-form-actions">
+          <button type="button" class="btn-cancel" onclick="window.closeModalAddGoal()">
+            Annuler
+          </button>
+          <button type="submit" class="btn-submit-goal">
+            <span>🎯</span>
+            <span>Enregistrer le Défi</span>
+          </button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- OVERLAY MINUTEUR -->
@@ -1960,17 +2207,17 @@
             🤖 Modèle Google Gemini :
           </label>
           <select id="aiModelSelect" class="input" style="width: 100%" onchange="window.onAiModelChange(this.value)">
-            <option value="gemini-3.6-flash">⚡ Gemini 3.6 Flash (Ultra Rapide & Vision - Recommandé)</option>
-            <option value="gemini-3.7-flash">🚀 Gemini 3.7 Flash (Dernière Génération)</option>
-            <option value="gemini-3.1-pro">🧠 Gemini 3.1 Pro (Raisonnement Complexe)</option>
-            <option value="gemini-2.5-pro">💡 Gemini 2.5 Pro</option>
+            <option value="gemini-2.5-flash">⚡ Gemini 2.5 Flash (Ultra Rapide & Vision - Recommandé)</option>
+            <option value="gemini-2.5-pro">🧠 Gemini 2.5 Pro (Raisonnement Complexe)</option>
+            <option value="gemini-1.5-flash">📌 Gemini 1.5 Flash (Léger & Économique)</option>
+            <option value="gemini-1.5-pro">🔬 Gemini 1.5 Pro (Analyse Approfondie)</option>
             <option value="custom">⚙️ Autre modèle personnalisé...</option>
           </select>
         </div>
 
         <div id="customModelBox" style="display: none; flex-direction: column; gap: 4px;">
           <label style="font-size: 11px; font-weight: 700; color: var(--muted);">Nom du modèle :</label>
-          <input type="text" id="aiCustomModelInput" class="input" style="width: 100%" placeholder="gemini-3.6-flash" />
+          <input type="text" id="aiCustomModelInput" class="input" style="width: 100%" placeholder="gemini-2.5-flash" />
         </div>
 
         <div id="aiTestFeedback" style="display: none; padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 700;"></div>
@@ -2212,7 +2459,7 @@
           <div>
             <div style="font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 8px;">
               <span>Tuteur Bac IA</span>
-              <span style="font-size: 10.5px; font-weight: 800; background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(168,85,247,0.15)); color: #6366f1; border: 1px solid rgba(99,102,241,0.3); padding: 3px 9px; border-radius: 99px;" id="tutorModelBadge">✨ Gemini 3.1 Pro</span>
+              <span style="font-size: 10.5px; font-weight: 800; background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(168,85,247,0.15)); color: #6366f1; border: 1px solid rgba(99,102,241,0.3); padding: 3px 9px; border-radius: 99px;" id="tutorModelBadge">✨ Gemini 2.5 Flash</span>
             </div>
             <div style="font-size: 11px; color: var(--muted);">Spécialisé exclusivement dans le programme du Baccalauréat</div>
           </div>
@@ -2285,66 +2532,10 @@
     </div>
   </div>
 
-  <!-- MODALE PARAMÈTRES IA & CLÉ GEMINI -->
-  <div class="modal" id="aiSettingsModal">
-    <div class="modal-box" style="max-width: 480px; gap: 14px;">
-      <div style="display: flex; justify-content: space-between; align-items: center;">
-        <span style="font-weight: 800; font-size: 16px; display: flex; align-items: center; gap: 8px;">
-          ⚙️ Configuration IA & Clé Google Gemini
-        </span>
-        <span onclick="window.closeModal('aiSettingsModal')" style="cursor: pointer; color: #ef4444; font-size: 20px; font-weight: 800;">✕</span>
-      </div>
 
-      <div style="font-size: 12px; color: var(--muted); line-height: 1.5;">
-        L'application utilise l'API officielle Google Gemini avec Function Calling 100% gratuit pour le copilote vocal JARVIS et le tuteur.
-      </div>
-
-      <form onsubmit="window.handleSaveAiSettings(event)" style="display: flex; flex-direction: column; gap: 12px;">
-        <div>
-          <label style="font-size: 11.5px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 4px;">
-            Clé API Google Gemini (Gratuite) :
-          </label>
-          <input type="password" id="aiApiKeyInput" class="input" style="width: 100%" placeholder="AIzaSy..." />
-          <div style="font-size: 11px; margin-top: 4px;">
-            👉 Obtenez votre clé gratuite sur <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color: var(--primary); font-weight: 700; text-decoration: underline;">Google AI Studio</a>.
-          </div>
-        </div>
-
-        <div>
-          <label style="font-size: 11.5px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 4px;">
-            Modèle Gemini Actif :
-          </label>
-          <select id="aiModelSelect" class="input" style="width: 100%" onchange="window.onAiModelChange(this.value)">
-            <option value="gemini-3.6-flash">⚡ gemini-3.6-flash (Recommandé - Ultra rapide & Gratuit)</option>
-            <option value="gemini-2.5-pro">🧠 gemini-2.5-pro (Raisonnement avancé)</option>
-            <option value="gemini-2.0-flash">🚀 gemini-2.0-flash</option>
-            <option value="gemini-1.5-flash">📌 gemini-1.5-flash</option>
-            <option value="gemini-1.5-pro">🔬 gemini-1.5-pro</option>
-            <option value="custom">🛠️ Autre modèle personnalisé...</option>
-          </select>
-        </div>
-
-        <div id="customModelBox" style="display: none; flex-direction: column; gap: 4px;">
-          <label style="font-size: 11px; font-weight: 700; color: var(--muted);">Nom du modèle personnalisé :</label>
-          <input type="text" id="aiCustomModelInput" class="input" placeholder="ex: gemini-3.6-flash" />
-        </div>
-
-        <div id="aiTestFeedback" style="display: none; padding: 10px 12px; border-radius: 10px; font-size: 12px; font-weight: 700;"></div>
-
-        <div style="display: flex; gap: 8px; flex-wrap: wrap; margin-top: 6px;">
-          <button type="button" class="btn-action" style="flex: 1; padding: 10px; font-weight: 700; font-size: 12.5px;" onclick="window.testAiModelConnection()">
-            🧪 Tester la connexion
-          </button>
-          <button type="submit" class="btn-add" style="flex: 1; padding: 10px; font-weight: 800; font-size: 12.5px; justify-content: center;">
-            💾 Enregistrer
-          </button>
-        </div>
-      </form>
-    </div>
-  </div>
 
   <!-- SCRIPT APPLICATION -->
-  <script type="module" src="js/app.js?v=21.1"></script>
+  <script type="module" src="js/app.js?v=21.2"></script>
 </body>
 
 </html>

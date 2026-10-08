@@ -47,11 +47,15 @@ RÈGLES STRICTES ET NON NÉGOCIABLES :
 
 export function getTutorModelName() {
   const saved = localStorage.getItem("gemini_model_name");
-  if (saved && saved.trim()) return saved.trim();
-  return "gemini-3.1-pro"; // Modèle Google Gemini 3.1 Pro par défaut exigé
+  if (saved && saved.trim() && saved !== "gemini-2.0-flash") return saved.trim();
+  return "gemini-2.5-flash"; // Modèle Google Gemini 2.5 Flash par défaut
 }
 
 export async function promptSetAiApiKey() {
+  if (window.openAiSettingsModal) {
+    window.openAiSettingsModal();
+    return;
+  }
   const currentKey = localStorage.getItem("gemini_api_key") || "";
   const key = prompt(
     "🔑 Clé API Google Gemini (AI Studio) :\n\nPour connecter directement l'Intelligence Artificielle en direct, collez votre clé API Google (obtenue gratuitement sur https://aistudio.google.com/app/apikey) :",
@@ -65,60 +69,9 @@ export async function promptSetAiApiKey() {
     alert("ℹ️ Clé réinitialisée.");
     return;
   }
-
-  showLoading("Vérification de votre clé auprès des serveurs Google Gemini...");
-  try {
-    const candidateModels = [
-      "gemini-3.6-flash",
-      "gemini-2.0-flash",
-      "gemini-1.5-flash",
-      "gemini-2.5-pro",
-      "gemini-1.5-pro"
-    ];
-    let testSuccess = false;
-    let lastError = "";
-
-    for (const m of candidateModels) {
-      const endpoints = ["v1beta", "v1"];
-      for (const apiVer of endpoints) {
-        try {
-          const testUrl = `https://generativelanguage.googleapis.com/${apiVer}/models/${m}:generateContent?key=${trimmed}`;
-          const resp = await fetch(testUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ contents: [{ parts: [{ text: "Bonjour" }] }] }),
-          });
-          if (resp.ok) {
-            testSuccess = true;
-            break;
-          } else {
-            const errData = await resp.json().catch(() => ({}));
-            lastError = errData.error?.message || `Erreur HTTP ${resp.status}`;
-          }
-        } catch (err) {
-          lastError = err.message;
-        }
-      }
-      if (testSuccess) break;
-    }
-
-    hideLoading();
-    if (testSuccess) {
-      localStorage.setItem("gemini_api_key", trimmed);
-      alert("🎉 Clé Google Gemini validée avec succès !\n\nLe Tuteur IA et le Micro IA sont désormais connectés en direct aux serveurs de Google pour répondre à toutes vos questions.");
-      renderTutorWelcomeMessage();
-    } else {
-      const forceSave = confirm(`⚠️ Erreur de validation de la clé :\n${lastError}\n\nGoogle n'arrive pas à valider les modèles avec cette clé. Voulez-vous forcer l'enregistrement de cette clé quand même ?`);
-      if (forceSave) {
-        localStorage.setItem("gemini_api_key", trimmed);
-        alert("✅ Clé enregistrée de force.");
-        renderTutorWelcomeMessage();
-      }
-    }
-  } catch (e) {
-    hideLoading();
-    alert("Erreur de connexion : " + e.message);
-  }
+  localStorage.setItem("gemini_api_key", trimmed);
+  alert("🎉 Clé Google Gemini enregistrée avec succès !");
+  renderTutorWelcomeMessage();
 }
 
 export function openTutorChat() {
@@ -132,12 +85,12 @@ export function openTutorChat() {
 
   const modelBadge = document.getElementById("tutorModelBadge");
   if (modelBadge) {
-    modelBadge.innerText = "✨ Gemini 3.1 Pro";
+    modelBadge.innerText = `✨ ${getTutorModelName()}`;
   }
 
   // Nettoyage automatique des anciens messages d'erreur résiduels
   const msgContainer = document.getElementById("tutorChatMessages");
-  if (msgContainer && (msgContainer.innerHTML.includes("404") || msgContainer.innerHTML.includes("gemini-3.1") || tutorChatHistory.length === 0)) {
+  if (msgContainer && (msgContainer.innerHTML.includes("404") || msgContainer.innerHTML.includes("gemini-3.1") || msgContainer.innerHTML.includes("gemini-3.6") || tutorChatHistory.length === 0)) {
     tutorChatHistory = [];
     msgContainer.innerHTML = "";
     renderTutorWelcomeMessage();
@@ -305,15 +258,14 @@ export async function sendTutorMessage() {
   let botReply = "";
 
   try {
+    const preferredModel = getTutorModelName();
     const candidateModels = [
-      "gemini-3.1-pro",
-      "gemini-3.7-flash",
-      "gemini-3.6-flash",
-      "gemini-3.0-pro",
+      preferredModel,
+      "gemini-2.5-flash",
       "gemini-2.5-pro",
-      "gemini-1.5-pro",
-      "gemini-1.5-flash"
-    ];
+      "gemini-1.5-flash",
+      "gemini-1.5-pro"
+    ].filter((m, i, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === i);
     let apiSuccess = false;
     let lastErrorStatus = null;
 

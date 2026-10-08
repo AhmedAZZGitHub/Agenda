@@ -22,10 +22,10 @@ export function getAiApiKey() {
 
 export function getAiModelName() {
   const saved = localStorage.getItem("gemini_model_name");
-  if (saved && saved.trim()) {
+  if (saved && saved.trim() && saved !== "gemini-2.0-flash") {
     return saved.trim();
   }
-  return "gemini-3.6-flash"; // Modèle Google Gemini officiel actif
+  return "gemini-2.5-flash"; // Modèle Google Gemini officiel actif
 }
 
 export function openAiSettingsModal() {
@@ -40,10 +40,9 @@ export function openAiSettingsModal() {
   const customInput = document.getElementById("aiCustomModelInput");
 
   const standardModels = [
-    "gemini-3.6-flash",
-    "gemini-2.0-flash",
-    "gemini-1.5-flash",
+    "gemini-2.5-flash",
     "gemini-2.5-pro",
+    "gemini-1.5-flash",
     "gemini-1.5-pro",
   ];
   if (standardModels.includes(currentModel)) {
@@ -76,7 +75,7 @@ export function handleSaveAiSettings(e) {
 
   if (modelVal === "custom") {
     const customName = document.getElementById("aiCustomModelInput")?.value.trim();
-    finalModel = customName || "gemini-1.5-pro";
+    finalModel = customName || "gemini-2.5-flash";
   }
 
   localStorage.setItem("gemini_api_key", key);
@@ -102,7 +101,7 @@ export async function testAiModelConnection() {
   const modelVal = document.getElementById("aiModelSelect")?.value;
   let modelToTest = modelVal;
   if (modelVal === "custom") {
-    modelToTest = document.getElementById("aiCustomModelInput")?.value.trim() || "gemini-1.5-pro";
+    modelToTest = document.getElementById("aiCustomModelInput")?.value.trim() || "gemini-2.5-flash";
   }
 
   fb.style.display = "block";
@@ -472,8 +471,15 @@ export async function executeAiCommand() {
 }
 
 export async function callGeminiTunisianParser(userText, apiKey) {
-  const modelName = getAiModelName();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+  const primaryModel = getAiModelName();
+  const fallbackModels = [
+    primaryModel,
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+  ].filter((m, i, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === i);
+
   const now = new Date();
   const currentDayName = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"][now.getDay()];
   const todayIso = now.toISOString().split("T")[0];
@@ -508,22 +514,40 @@ Réponds STRICTEMENT avec un JSON valide :
   "replyMessage": "Message de confirmation amical, naturel et encourageant récapitulant la séance enregistrée"
 }`;
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: `${systemPrompt}\n\nMessage de l'utilisateur : "${userText}"` }] }],
-      generationConfig: {
-        temperature: 0.2,
-      },
-    }),
-  });
+  let lastError = null;
+  for (const model of fallbackModels) {
+    const endpoints = ["v1beta", "v1"];
+    for (const apiVer of endpoints) {
+      try {
+        const url = `https://generativelanguage.googleapis.com/${apiVer}/models/${model}:generateContent?key=${apiKey}`;
+        const res = await fetch(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: `${systemPrompt}\n\nMessage de l'utilisateur : "${userText}"` }] }],
+            generationConfig: {
+              temperature: 0.2,
+            },
+          }),
+        });
 
-  if (!res.ok) throw new Error("Gemini API HTTP Error " + res.status);
-  const data = await res.json();
-  const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-  const cleanJson = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
-  return JSON.parse(cleanJson);
+        if (res.ok) {
+          const data = await res.json();
+          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          const cleanJson = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
+          localStorage.setItem("gemini_model_name", model);
+          return JSON.parse(cleanJson);
+        } else {
+          const errData = await res.json().catch(() => ({}));
+          lastError = errData.error?.message || `HTTP ${res.status}`;
+        }
+      } catch (fErr) {
+        lastError = fErr.message;
+      }
+    }
+  }
+
+  throw new Error("Gemini API Error: " + (lastError || "Tous les modèles ont échoué"));
 }
 
 export function parseTunisianNaturalLanguageLocally(rawText) {

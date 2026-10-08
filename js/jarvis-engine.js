@@ -1,5 +1,5 @@
 // js/jarvis-engine.js
-// 🤖 Moteur Vocal 100% Direct Google Gemini (gemini-3.6-flash) avec Function Calling & Firebase
+// 🤖 Moteur Vocal 100% Direct Google Gemini (gemini-2.5-flash) avec Function Calling & Firebase
 // Aucune règle locale ou regex : toute la compréhension est déléguée directement à l'Intelligence Artificielle
 
 import { database, auth, ref, set, get, remove, update } from "./firebase-config.js";
@@ -828,7 +828,7 @@ export async function executeJarvisCommand(rawUserText) {
 
   const apiKey = getAiApiKey();
   const rawModel = getAiModelName();
-  let modelName = rawModel || "gemini-3.6-flash";
+  let modelName = rawModel || "gemini-2.5-flash";
 
   const profile = state.currentUserProfile || {};
   const email = (state.currentUser?.email || profile.email || "").toLowerCase().trim();
@@ -885,38 +885,42 @@ export async function executeJarvisCommand(rawUserText) {
 
     const candidateModels = [
       modelName,
-      "gemini-3.6-flash",
-      "gemini-2.0-flash",
-      "gemini-1.5-flash",
+      "gemini-2.5-flash",
       "gemini-2.5-pro",
-    ].filter((m, idx, arr) => m && m !== "gemini-2.5-flash" && arr.indexOf(m) === idx);
+      "gemini-1.5-flash",
+      "gemini-1.5-pro",
+    ].filter((m, idx, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === idx);
 
     let response = null;
     let successfulModel = "";
     let lastErrorDetails = "";
 
     for (const curMod of candidateModels) {
-      const targetUrl = `https://generativelanguage.googleapis.com/v1beta/models/${curMod}:generateContent?key=${apiKey}`;
-      try {
-        const res = await fetch(targetUrl, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(requestBody),
-        });
+      const endpoints = ["v1beta", "v1"];
+      for (const apiVer of endpoints) {
+        const targetUrl = `https://generativelanguage.googleapis.com/${apiVer}/models/${curMod}:generateContent?key=${apiKey}`;
+        try {
+          const res = await fetch(targetUrl, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(requestBody),
+          });
 
-        if (res.ok) {
-          response = res;
-          successfulModel = curMod;
-          localStorage.setItem("gemini_model_name", curMod);
-          break;
-        } else {
-          const errData = await res.json().catch(() => ({}));
-          lastErrorDetails = errData.error?.message || `HTTP ${res.status}`;
-          console.warn(`Modèle ${curMod} indisponible (${res.status}):`, lastErrorDetails);
+          if (res.ok) {
+            response = res;
+            successfulModel = curMod;
+            localStorage.setItem("gemini_model_name", curMod);
+            break;
+          } else {
+            const errData = await res.json().catch(() => ({}));
+            lastErrorDetails = errData.error?.message || `HTTP ${res.status}`;
+            console.warn(`Modèle ${curMod} (${apiVer}) indisponible (${res.status}):`, lastErrorDetails);
+          }
+        } catch (fErr) {
+          lastErrorDetails = fErr.message;
         }
-      } catch (fErr) {
-        lastErrorDetails = fErr.message;
       }
+      if (response && response.ok) break;
     }
 
     if (!response || !response.ok) {

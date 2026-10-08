@@ -33,11 +33,6 @@ const firebaseConfig = {
   measurementId: "G-V4447X9MD5",
 };
 
-// Blocage absolu de toute boîte de confirmation grise native du navigateur
-window.confirm = function (msg) {
-  console.warn("Native confirm blocked:", msg);
-  return false;
-};
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);

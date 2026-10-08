@@ -20,6 +20,8 @@ export const state = {
   userGrades: {},
   bacArchiveData: {},
   sessionDateTodos: {},
+  repartitionGoals: [],
+  goalsScopeFilter: "all",
   currentTrimester: "trim1",
   currentBacSubjectId: "math",
 };
@@ -131,6 +133,7 @@ window.openOverlay = function (id) {
     if (window.renderExams) window.renderExams();
   } else if (id === "statsOverlay") {
     if (window.renderStatsData) window.renderStatsData();
+    if (window.renderGoals) window.renderGoals();
   } else if (id === "timerOverlay") {
     if (window.renderTimer) window.renderTimer();
   } else if (id === "adminOverlay") {

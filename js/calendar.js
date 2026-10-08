@@ -1158,6 +1158,7 @@ export function renderStatsData() {
 
 export function openStats() {
   renderStatsData();
+  if (window.renderGoals) window.renderGoals();
   window.openOverlay("statsOverlay");
 }
 

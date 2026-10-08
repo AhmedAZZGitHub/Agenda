@@ -14,13 +14,21 @@ import "./ai-assistant.js?v=21.0";
 import "./jarvis-engine.js?v=21.0";
 import "./admin.js?v=21.0";
 import "./tutor-ai.js?v=21.0";
+import "./repartition.js?v=21.0";
 import { initNotificationsSystem } from "./notifications.js?v=21.0";
+import { initGoalsSystem } from "./repartition.js?v=21.0";
 
-// Initialisation par défaut du modèle officiel Google Gemini 3.6 Flash
+// Initialisation par défaut du modèle officiel Google Gemini
 try {
   const curM = localStorage.getItem("gemini_model_name");
-  if (!curM || curM === "gemini-2.5-flash" || curM.includes("2.5-flash")) {
-    localStorage.setItem("gemini_model_name", "gemini-3.6-flash");
+  const validModels = [
+    "gemini-2.5-flash",
+    "gemini-2.5-pro",
+    "gemini-1.5-flash",
+    "gemini-1.5-pro",
+  ];
+  if (!curM || curM === "gemini-2.0-flash" || curM.startsWith("gemini-3.") || !validModels.includes(curM)) {
+    localStorage.setItem("gemini_model_name", "gemini-2.5-flash");
   }
 } catch (e) {}
 
@@ -47,6 +55,7 @@ onAuthStateChanged(auth, async (user) => {
     });
     await loadUserProfile(user.uid);
     initNotificationsSystem();
+    initGoalsSystem();
   } else {
     state.currentUser = null;
     state.currentUserProfile = null;
@@ -58,6 +67,8 @@ onAuthStateChanged(auth, async (user) => {
     state.examsDb = [];
     state.userGrades = {};
     state.bacArchiveData = {};
+    state.repartitionGoals = [];
+    if (window.renderGoals) window.renderGoals();
 
     if (authOverlay) authOverlay.style.display = "flex";
     if (mainApp) mainApp.style.display = "none";
@@ -139,6 +150,9 @@ function initApp() {
   } catch (e) {}
   try {
     initNotificationsSystem();
+  } catch (e) {}
+  try {
+    initGoalsSystem();
   } catch (e) {}
   try {
     render();
