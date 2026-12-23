@@ -1,12 +1,12 @@
 // js/jarvis-engine.js
-// 🤖 Moteur Vocal 100% Direct Google Gemini (gemini-2.5-flash) avec Function Calling & Firebase
+// 🤖 Assistant : Gemini comprend la demande, puis l'application exécute les actions (Function Calling & Firebase)
 // Aucune règle locale ou regex : toute la compréhension est déléguée directement à l'Intelligence Artificielle
 
 import { database, auth, ref, set, get, remove, update } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, formatM } from "./state.js?v=21.0";
-import { getSessionDateKey, render, openTimer, setTimerPreset, toggleTimer } from "./calendar.js?v=21.0";
-import { loadAdminKPIs } from "./admin.js?v=21.0";
-import { getAiModelName, getAiApiKey } from "./ai-assistant.js?v=21.0";
+import { state, getStudentPath, showLoading, hideLoading, formatM, getMon, getSubjectMeta, escapeHtml } from "./state.js?v=21.6";
+import { getWeekNumber, shouldShowSession, render, openTimer, setTimerPreset, toggleTimer } from "./calendar.js?v=21.6";
+import { loadAdminKPIs, approvePendingAccount } from "./admin.js?v=21.6";
+import { askGemini, getAiApiKey } from "./gemini.js?v=21.6";
 
 // État de la synthèse vocale (Audio TTS activé par défaut)
 let isJarvisAudioMuted = false;
@@ -178,7 +178,7 @@ export const STUDENT_TOOLS_DECLARATIONS = [
         },
         jour: {
           type: "STRING",
-          description: "Jour de la séance ('Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche', 'Aujourd'hui', 'Demain').",
+          description: "Jour de la séance ('Lundi' à 'Dimanche', 'Aujourd'hui', 'Demain', 'Après-demain').",
         },
         heure_debut: {
           type: "STRING",
@@ -222,7 +222,7 @@ export const STUDENT_TOOLS_DECLARATIONS = [
       properties: {
         jour: {
           type: "STRING",
-          description: "Jour ('Aujourd'hui', 'Demain', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi', 'Dimanche').",
+          description: "Jour ('Aujourd'hui', 'Demain', 'Après-demain', 'Lundi' à 'Dimanche').",
         },
       },
     },
@@ -282,7 +282,7 @@ export const STUDENT_TOOLS_DECLARATIONS = [
   },
   {
     name: "supprimer_seance",
-    description: "Supprime une séance du planning par matière ou jour.",
+    description: "Supprime une séance du planning. L'élève confirme ensuite dans une fenêtre.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -375,440 +375,371 @@ export const ADMIN_TOOLS_DECLARATIONS = [
   },
 ];
 
+const DAY_NAMES = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
+
 // Conversion directe string "HH:MM" en minutes
 function timeStringToMinutes(str, defaultMin = 8 * 60) {
-  if (!str) return defaultMin;
-  const match = String(str).match(/(\d{1,2})[h:]?(\d{2})?/i);
-  if (match) {
-    const h = parseInt(match[1], 10);
-    const m = match[2] ? parseInt(match[2], 10) : 0;
-    return h * 60 + m;
-  }
-  return defaultMin;
+  const match = String(str || "").match(/(\d{1,2})\s*[h:]?\s*(\d{2})?/i);
+  if (!match) return defaultMin;
+  const minutes = parseInt(match[1], 10) * 60 + (match[2] ? parseInt(match[2], 10) : 0);
+  return minutes >= 0 && minutes <= 24 * 60 ? minutes : defaultMin;
 }
 
-function dayStringToIndex(dayStr) {
-  const now = new Date();
-  let todayIdx = (now.getDay() + 6) % 7; // 0=Lundi, 6=Dimanche
-  if (!dayStr) return todayIdx;
+const toDateKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const weekdayIndex = (d) => (d.getDay() + 6) % 7; // 0 = lundi
+const frenchDate = (d) => d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+const normalize = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
-  const low = String(dayStr).toLowerCase();
-  if (low.includes("demain") || low.includes("ghodwa")) return (todayIdx + 1) % 7;
-  if (low.includes("apres") || low.includes("après") || low.includes("ba3d")) return (todayIdx + 2) % 7;
-  if (low.includes("lun") || low.includes("thnin")) return 0;
-  if (low.includes("mar") || low.includes("tlet")) return 1;
-  if (low.includes("mer") || low.includes("arba")) return 2;
-  if (low.includes("jeu") || low.includes("khmi")) return 3;
-  if (low.includes("ven") || low.includes("jem") || low.includes("jom")) return 4;
-  if (low.includes("sam") || low.includes("seb")) return 5;
-  if (low.includes("dim") || low.includes("a7ad")) return 6;
-  return todayIdx;
+/** Date réelle au format AAAA-MM-JJ, ou null si elle est absente ou impossible. */
+function parseDateKey(value) {
+  const m = String(value || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const d = new Date(+m[1], +m[2] - 1, +m[3]);
+  return toDateKey(d) === value ? d : null;
+}
+
+/**
+ * Traduit « aujourd'hui », « demain », « après-demain », « samedi »… en date réelle.
+ * Pour un jour de la semaine : la prochaine fois qu'il revient (aujourd'hui compris).
+ */
+function resolveDay(dayStr) {
+  const low = normalize(dayStr);
+  const today = addDays(new Date(), 0);
+  if (!low) return { date: today, relative: true };
+  if (/(apres|ba3d).*(demain|ghodwa)/.test(low)) return { date: addDays(today, 2), relative: true };
+  if (/demain|ghodwa/.test(low)) return { date: addDays(today, 1), relative: true };
+  if (/aujourd|lyoum|elyoum/.test(low)) return { date: today, relative: true };
+  const patterns = [/lun|thnin/, /mar|tlet/, /mer|arb/, /jeu|khmi/, /ven|jem|jom/, /sam|seb/, /dim|a7ad|had/];
+  const index = patterns.findIndex((p) => p.test(low));
+  if (index < 0) throw new Error(`Je n'ai pas compris le jour « ${dayStr} ».`);
+  return { date: addDays(today, (index - weekdayIndex(today) + 7) % 7), relative: false };
+}
+
+/** Deux noms désignent-ils la même matière ? (« Maths » et « Mathématiques », « Physique » et « Physique-Chimie ») */
+function sameSubject(a, b) {
+  const na = normalize(a);
+  const nb = normalize(b);
+  if (!na || !nb) return false;
+  return na === nb || getSubjectMeta(a).name === getSubjectMeta(b).name || (na.length > 3 && nb.includes(na));
+}
+
+/** Prochaine date (dans les 5 semaines) où la séance a lieu. */
+function nextOccurrence(ev) {
+  const today = addDays(new Date(), 0);
+  for (let i = 0; i < 35; i++) {
+    const d = addDays(today, i);
+    if (weekdayIndex(d) === ev.day && shouldShowSession(ev, ev.day, getMon(d))) return d;
+  }
+  return null;
+}
+
+/** Ajoute à la liste affichée, sauf si l'écoute Firebase l'a déjà fait (évite les doublons à l'écran). */
+function addOnce(list, item) {
+  if (!list.some((x) => x.id === item.id)) list.push(item);
+}
+
+/** Retrouve UN compte par identifiant, e-mail ou nom. Refuse de choisir au hasard. */
+async function findAccount(rawQuery, filter = () => true) {
+  const query = normalize(rawQuery);
+  if (query.length < 2) throw new Error("Précisez le nom ou l'e-mail du compte.");
+  const snap = await get(ref(database, "users"));
+  const users = [];
+  if (snap.exists()) {
+    snap.forEach((child) => {
+      const user = { ...child.val(), uid: child.key };
+      if (filter(user)) users.push(user);
+    });
+  }
+  const label = (u) => `${u.displayName || "Sans nom"} (${u.email || u.uid})`;
+  const exact = users.filter((u) => u.uid === rawQuery || normalize(u.email) === query || normalize(u.displayName) === query);
+  const matches = exact.length ? exact : users.filter((u) => normalize(u.email).includes(query) || normalize(u.displayName).includes(query));
+  if (!matches.length) throw new Error(`Aucun compte trouvé pour « ${rawQuery} ».`);
+  if (matches.length > 1) throw new Error(`Plusieurs comptes correspondent : ${matches.slice(0, 5).map(label).join(", ")}. Précisez l'e-mail.`);
+  return { ...matches[0], label: label(matches[0]) };
+}
+
+/** Une suppression demandée à l'IA n'est faite qu'après un clic sur « Confirmer ». */
+function askConfirmation(title, message, action) {
+  window.showStyledConfirm(title, message, "⚠️", async () => {
+    try {
+      alert(await action());
+    } catch (e) {
+      alert("Erreur : " + e.message);
+    }
+  });
+  return { succes: true, message: "Confirmez la suppression dans la fenêtre affichée." };
 }
 
 // ============================================================
 // 2. EXÉCUTION DU FUNCTION CALLING DIRECT
 // ============================================================
-export async function executeJarvisToolCall(toolName, toolArgs) {
+export async function executeJarvisToolCall(toolName, toolArgs = {}) {
   const profile = state.currentUserProfile || {};
   const isAdmin = profile.role === "admin";
+  const requireWrite = () => {
+    if (state.isReadOnly) throw new Error("Accès en lecture seule.");
+  };
+  const requireAdmin = () => {
+    if (!isAdmin) throw new Error("🚫 Accès refusé : réservé aux administrateurs.");
+  };
 
   switch (toolName) {
     // 1. AJOUTER UNE SÉANCE
     case "ajouter_seance": {
-      if (state.isReadOnly) throw new Error("Accès en lecture seule.");
+      requireWrite();
       const { matiere, jour, heure_debut, heure_fin, type_lieu, frequence, date_specifique, travail_a_faire, nom_professeur } = toolArgs;
 
-      const dayIdx = dayStringToIndex(jour);
+      const exactDate = parseDateKey(date_specifique);
+      const resolved = exactDate ? { date: exactDate, relative: true } : resolveDay(jour);
+      const isSingleDay = String(frequence || "").includes("Ce jour") || Boolean(exactDate);
+      let targetDate = resolved.date;
+      // Séance répétée un jour de la semaine : elle commence dans la semaine affichée à l'écran
+      if (!isSingleDay && !resolved.relative && state.currentMonday) targetDate = addDays(state.currentMonday, weekdayIndex(resolved.date));
+
+      const dayIdx = weekdayIndex(targetDate);
+      const targetDateKey = toDateKey(targetDate);
       const sMin = timeStringToMinutes(heure_debut, 8 * 60);
-      const eMin = timeStringToMinutes(heure_fin, sMin + 120);
+      let eMin = timeStringToMinutes(heure_fin, sMin + 120);
+      if (eMin <= sMin) eMin = sMin + 120;
+      eMin = Math.min(24 * 60, eMin);
 
-      // Calcul précis du jour dans la semaine active du calendrier (state.currentMonday)
-      const baseMonday = state.currentMonday ? new Date(state.currentMonday) : getMon(new Date());
-      const targetDate = new Date(baseMonday);
-      targetDate.setDate(targetDate.getDate() + dayIdx);
-      const activeWeekDayKey = `${targetDate.getFullYear()}-${String(targetDate.getMonth() + 1).padStart(2, "0")}-${String(targetDate.getDate()).padStart(2, "0")}`;
-
-      const targetDateKey = date_specifique || activeWeekDayKey;
-      const isSingleDay = frequence === "Ce jour seulement" || Boolean(date_specifique);
       const newId = Date.now().toString() + Math.floor(Math.random() * 1000);
-      const finalSubject = matiere && matiere.trim() ? matiere.trim() : "Étude / Révision";
-
+      const type = ["À la maison", "En ligne", "Lycée", "Particulier"].includes(type_lieu) ? type_lieu : "À la maison";
       const sessionObj = {
         id: newId,
-        sub: finalSubject,
+        sub: matiere?.trim() || "Étude / Révision",
         day: dayIdx,
         s: sMin,
-        e: Math.max(sMin + 30, eMin),
-        type: type_lieu || "À la maison",
-        freq: isSingleDay ? "Ce jour seulement" : (frequence || "Chaque semaine"),
+        e: eMin,
+        type,
+        freq: isSingleDay ? "Ce jour seulement" : String(frequence || "").includes("quinzaine") ? "Par quinzaine (1 semaine sur 2)" : "Chaque semaine",
+        baseWeekParity: getWeekNumber(targetDate) % 2,
         singleDate: isSingleDay ? targetDateKey : null,
-        startDate: targetDateKey, // RÈGLE STRICTE : Verrouillé sur la date de la semaine active (INTERDICTION DE RÉTROACTIVITÉ)
-        location: type_lieu === "Particulier" ? { address: "Cours Particulier", lat: 36.8065, lng: 10.1815 } : null,
+        startDate: targetDateKey, // Jamais de séance avant sa date de début
+        location: type === "Particulier" ? { address: "Cours Particulier", lat: 36.8065, lng: 10.1815 } : null,
         teacher: nom_professeur || null,
       };
 
       await set(ref(database, getStudentPath("seances/" + newId)), sessionObj);
-      if (!state.db) state.db = [];
-      state.db.push(sessionObj);
+      addOnce(state.db, sessionObj);
 
-      // Devoirs (seulement si fourni)
       let todoMsg = "";
-      if (travail_a_faire && typeof travail_a_faire === "string" && travail_a_faire.trim().length > 1) {
-        const cleanTodo = travail_a_faire.trim();
+      const todo = typeof travail_a_faire === "string" ? travail_a_faire.trim() : "";
+      if (todo.length > 1 && todo.toLowerCase() !== "null") {
         const todoKey = `${newId}_${targetDateKey}`;
-        const todoObj = {
-          todo: cleanTodo,
-          todoDone: false,
-          date: targetDateKey,
-          sessionId: newId,
-        };
+        const todoObj = { todo, todoDone: false, date: targetDateKey, sessionId: newId };
         await set(ref(database, getStudentPath(`seances_todos/${todoKey}`)), todoObj);
-        if (!state.sessionDateTodos) state.sessionDateTodos = {};
-        state.sessionDateTodos[todoKey] = todoObj;
-        todoMsg = ` avec travail à faire : "${cleanTodo}"`;
+        state.sessionDateTodos = { ...(state.sessionDateTodos || {}), [todoKey]: todoObj };
+        todoMsg = `, travail à faire : ${todo}`;
       }
+      render();
 
-      if (render) render();
-
-      const dayNames = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
-      const timeFmt = `${formatM(sMin)} à ${formatM(eMin)}`;
-      const recurMsg = isSingleDay ? "pour cette date uniquement" : "à partir de cette semaine pour les semaines suivantes";
-      return {
-        succes: true,
-        message: `Séance de ${finalSubject} ajoutée pour ${dayNames[dayIdx]} de ${timeFmt} (${sessionObj.type}, ${recurMsg})${todoMsg}.`,
-      };
+      const when = isSingleDay
+        ? `le ${frenchDate(targetDate)}`
+        : `${sessionObj.freq.includes("quinzaine") ? "un " + DAY_NAMES[dayIdx].toLowerCase() + " sur deux" : "chaque " + DAY_NAMES[dayIdx].toLowerCase()} à partir du ${targetDate.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`;
+      return { succes: true, message: `${sessionObj.sub} ajouté ${when}, de ${formatM(sMin)} à ${formatM(eMin)} (${type})${todoMsg}.` };
     }
 
     // 2. CONSULTER PLANNING
     case "consulter_planning_jour": {
-      const { jour } = toolArgs;
-      const targetDayIdx = dayStringToIndex(jour);
-      const dayNames = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"];
-      const targetDateKey = getSessionDateKey(targetDayIdx);
+      const { date } = resolveDay(toolArgs.jour);
+      const dayIdx = weekdayIndex(date);
+      const dateKey = toDateKey(date);
+      const sessions = (state.db || []).filter((s) => shouldShowSession(s, dayIdx, getMon(date))).sort((a, b) => a.s - b.s);
+      const exams = (state.examsDb || []).filter((e) => String(e.date).startsWith(dateKey));
 
-      const sessions = (state.db || [])
-        .filter((s) => s.day === targetDayIdx)
-        .sort((a, b) => a.s - b.s);
-
-      if (!sessions.length) {
-        return {
-          succes: true,
-          message: `Vous n'avez aucun cours planifié pour ${dayNames[targetDayIdx]} (${targetDateKey}).`,
-        };
-      }
-
-      const listStr = sessions
-        .map((s) => {
-          const todoKey = `${s.id}_${targetDateKey}`;
-          const todoObj = state.sessionDateTodos && state.sessionDateTodos[todoKey];
-          const todoTxt = todoObj && todoObj.todo ? ` (Devoir: ${todoObj.todo})` : "";
-          return `- ${s.sub} de ${formatM(s.s)} à ${formatM(s.e)} [${s.type}]${todoTxt}`;
-        })
-        .join("\n");
-
+      const lines = [
+        ...exams.map((e) => `- Examen : ${e.type} de ${e.sub}`),
+        ...sessions.map((s) => {
+          const todo = state.sessionDateTodos?.[`${s.id}_${dateKey}`];
+          return `- ${s.sub} de ${formatM(s.s)} à ${formatM(s.e)} (${s.type})${todo?.todo ? `, à faire : ${todo.todo}${todo.todoDone ? " (fait)" : ""}` : ""}`;
+        }),
+      ];
       return {
         succes: true,
-        message: `Programme de ${dayNames[targetDayIdx]} (${sessions.length} séance(s)) :\n${listStr}`,
+        message: lines.length ? `Programme du ${frenchDate(date)} :\n${lines.join("\n")}` : `Rien de prévu le ${frenchDate(date)}.`,
       };
     }
 
     // 3. MODIFIER DEVOIRS
     case "modifier_devoir_seance": {
-      if (state.isReadOnly) throw new Error("Accès en lecture seule.");
+      requireWrite();
       const { seance_id_ou_matiere, nouveau_travail, est_fait } = toolArgs;
+      const matches = (state.db || []).filter((s) => s.id === seance_id_ou_matiere || sameSubject(seance_id_ou_matiere, s.sub));
+      if (!matches.length) throw new Error(`Séance introuvable pour « ${seance_id_ou_matiere} ».`);
 
-      const q = String(seance_id_ou_matiere || "").toLowerCase();
-      let targetSession = (state.db || []).find((s) => s.id === q || s.sub.toLowerCase().includes(q));
+      const newText = nouveau_travail?.trim();
+      let session = null;
+      let dateKey = null;
 
-      if (!targetSession) throw new Error(`Séance introuvable pour "${seance_id_ou_matiere}".`);
+      if (!newText) {
+        // « J'ai fini mes exercices » : on cherche un travail déjà noté pour cette matière
+        const ids = new Set(matches.map((s) => s.id));
+        const pending = Object.values(state.sessionDateTodos || {})
+          .filter((t) => t && ids.has(t.sessionId) && t.todo && Boolean(t.todoDone) !== Boolean(est_fait))
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+        if (!pending.length) throw new Error(`Aucun travail noté à modifier pour « ${seance_id_ou_matiere} ».`);
+        session = matches.find((s) => s.id === pending[0].sessionId);
+        dateKey = pending[0].date;
+      } else {
+        const upcoming = matches
+          .map((s) => ({ s, d: nextOccurrence(s) }))
+          .filter((x) => x.d)
+          .sort((a, b) => a.d - b.d || a.s.s - b.s.s);
+        if (!upcoming.length) throw new Error(`Aucune séance à venir pour « ${seance_id_ou_matiere} ».`);
+        session = upcoming[0].s;
+        dateKey = toDateKey(upcoming[0].d);
+      }
 
-      const dateKey = getSessionDateKey(targetSession.day);
-      const todoKey = `${targetSession.id}_${dateKey}`;
-      const existing = (state.sessionDateTodos && state.sessionDateTodos[todoKey]) || {};
-
+      const todoKey = `${session.id}_${dateKey}`;
+      const existing = state.sessionDateTodos?.[todoKey] || {};
       const updated = {
-        todo: nouveau_travail ? nouveau_travail.trim() : existing.todo || "Devoirs",
-        todoDone: typeof est_fait === "boolean" ? est_fait : existing.todoDone || false,
+        todo: newText || existing.todo,
+        todoDone: typeof est_fait === "boolean" ? est_fait : newText ? false : existing.todoDone || false,
         date: dateKey,
-        sessionId: targetSession.id,
+        sessionId: session.id,
       };
-
       await set(ref(database, getStudentPath(`seances_todos/${todoKey}`)), updated);
-      if (!state.sessionDateTodos) state.sessionDateTodos = {};
-      state.sessionDateTodos[todoKey] = updated;
-
-      if (render) render();
-
-      return {
-        succes: true,
-        message: `Devoir pour ${targetSession.sub} mis à jour : "${updated.todo}" (${updated.todoDone ? "Fait" : "À faire"}).`,
-      };
+      state.sessionDateTodos = { ...(state.sessionDateTodos || {}), [todoKey]: updated };
+      render();
+      return { succes: true, message: `${session.sub}, ${frenchDate(parseDateKey(dateKey))} : ${updated.todo} (${updated.todoDone ? "fait" : "à faire"}).` };
     }
 
     // 4. PROGRAMMER EXAMEN
     case "programmer_examen": {
-      if (state.isReadOnly) throw new Error("Accès en lecture seule.");
+      requireWrite();
       const { matiere, type_examen, date, programme } = toolArgs;
-      const newId = Date.now().toString();
-
+      const examDate = parseDateKey(date);
+      if (!matiere || !examDate) throw new Error("Précisez la matière et la date de l'examen.");
       const examObj = {
-        id: newId,
-        sub: matiere || "Mathématiques",
+        id: Date.now().toString() + Math.floor(Math.random() * 1000),
+        sub: matiere,
         type: type_examen || "Devoir de Contrôle (DC)",
-        date: date || new Date().toISOString().split("T")[0],
-        desc: programme || "Planifié vocalement",
+        date,
+        desc: programme || "",
       };
-
-      await set(ref(database, getStudentPath("examens/" + newId)), examObj);
-      if (!state.examsDb) state.examsDb = [];
-      state.examsDb.push(examObj);
-
-      if (render) render();
-
-      return {
-        succes: true,
-        message: `${examObj.type} de ${examObj.sub} planifié pour le ${examObj.date}.`,
-      };
+      await set(ref(database, getStudentPath("examens/" + examObj.id)), examObj);
+      addOnce(state.examsDb, examObj);
+      render();
+      return { succes: true, message: `${examObj.type} de ${examObj.sub} prévu le ${frenchDate(examDate)}.` };
     }
 
     // 5. RÉGLER MINUTEUR
     case "regler_minuteur": {
-      const { heures, minutes, demarrer_immediatement } = toolArgs;
-      const h = parseInt(heures, 10) || 0;
-      const m = parseInt(minutes, 10) || 25;
-
+      const total = Math.round((Number(toolArgs.heures) || 0) * 60 + (Number(toolArgs.minutes) || 0)) || 25;
+      const h = Math.min(23, Math.floor(total / 60));
+      const m = total % 60;
+      const start = toolArgs.demarrer_immediatement !== false;
       setTimerPreset(h, m);
       openTimer();
-
-      if (demarrer_immediatement !== false) {
-        setTimeout(() => toggleTimer(), 250);
-      }
-
-      return {
-        succes: true,
-        message: `Minuteur réglé sur ${h > 0 ? h + "h " : ""}${m} minutes et lancé.`,
-      };
+      if (start) toggleTimer();
+      return { succes: true, message: `Minuteur réglé sur ${h ? `${h} h ` : ""}${m ? `${m} min` : ""}${start ? " et lancé" : ""}.`.replace("  ", " ") };
     }
 
     // 6. SUPPRIMER SÉANCE
     case "supprimer_seance": {
-      if (state.isReadOnly) throw new Error("Accès en lecture seule.");
-      const { matiere } = toolArgs;
-      const q = String(matiere || "").toLowerCase();
-
-      const found = (state.db || []).find((s) => s.sub.toLowerCase().includes(q));
-      if (!found) throw new Error(`Séance de "${matiere}" introuvable.`);
-
-      await remove(ref(database, getStudentPath("seances/" + found.id)));
-      state.db = state.db.filter((s) => s.id !== found.id);
-
-      if (render) render();
-
-      return {
-        succes: true,
-        message: `Séance de ${found.sub} supprimée.`,
-      };
+      requireWrite();
+      const { matiere, jour } = toolArgs;
+      let found = (state.db || []).filter((s) => sameSubject(matiere, s.sub));
+      if (jour) {
+        const dayIdx = weekdayIndex(resolveDay(jour).date);
+        found = found.filter((s) => s.day === dayIdx);
+      }
+      if (!found.length) throw new Error(`Aucune séance de « ${matiere} »${jour ? ` (${jour})` : ""} dans le planning.`);
+      const describe = (s) => `${s.sub}, ${DAY_NAMES[s.day].toLowerCase()} ${formatM(s.s)}`;
+      if (found.length > 1) throw new Error(`Plusieurs séances correspondent : ${found.map(describe).join(" ; ")}. Précisez le jour, ou supprimez-la depuis le planning.`);
+      const target = found[0];
+      return askConfirmation("Supprimer la séance", `Supprimer « ${describe(target)} » de toutes les semaines ?`, async () => {
+        await remove(ref(database, getStudentPath("seances/" + target.id)));
+        state.db = state.db.filter((s) => s.id !== target.id);
+        render();
+        return `Séance supprimée : ${describe(target)}.`;
+      });
     }
 
     // 7. VIDER PLANNING
     case "vider_planning": {
-      if (state.isReadOnly) throw new Error("Accès en lecture seule.");
-      await remove(ref(database, getStudentPath("seances")));
-      await remove(ref(database, getStudentPath("seances_todos")));
-      state.db = [];
-      state.sessionDateTodos = {};
-
-      if (render) render();
-
-      return {
-        succes: true,
-        message: "L'emploi du temps a été entièrement vidé.",
-      };
+      requireWrite();
+      return askConfirmation("Vider tout le planning", "Toutes vos séances et tous les exercices notés seront définitivement supprimés.", async () => {
+        await remove(ref(database, getStudentPath("seances")));
+        await remove(ref(database, getStudentPath("seances_todos")));
+        state.db = [];
+        state.sessionDateTodos = {};
+        render();
+        return "Le planning a été vidé.";
+      });
     }
 
-    // 7b. VIDER COURS LYCÉE (POUR CHANGEMENT D'EMPLOI DU TEMPS)
+    // 7b. VIDER COURS LYCÉE (même fenêtre de confirmation que le bouton du planning)
     case "vider_cours_lycee": {
-      if (state.isReadOnly) throw new Error("Accès en lecture seule.");
-      const lyceeSessions = (state.db || []).filter((e) => {
-        const t = (e.type || "").toLowerCase();
-        return t.includes("lyc") || t === "lycée" || t === "lycee";
-      });
-
-      if (!lyceeSessions.length) {
-        return {
-          succes: true,
-          message: "Aucun cours de lycée trouvé dans votre emploi du temps.",
-        };
-      }
-
-      for (const ev of lyceeSessions) {
-        await remove(ref(database, getStudentPath("seances/" + ev.id)));
-      }
-      state.db = (state.db || []).filter((e) => !lyceeSessions.some((l) => l.id === e.id));
-
-      if (render) render();
-
-      return {
-        succes: true,
-        message: `${lyceeSessions.length} cours de lycée ont été supprimés avec succès pour votre changement d'emploi du temps. Vos cours particuliers et devoirs restent intacts.`,
-      };
+      requireWrite();
+      window.clearLyceeData();
+      return { succes: true, message: "Suivez la fenêtre affichée pour les cours de lycée." };
     }
 
     // ============================================================
     // --- ACTIONS ADMINISTRATEUR STRICTES ---
     // ============================================================
     case "approuver_demande_compte": {
-      if (!isAdmin) throw new Error("🚫 Accès Refusé : Réservé aux Administrateurs.");
-      const query = String(toolArgs.email_ou_nom || "").toLowerCase().trim();
-      const snap = await get(ref(database, "users"));
-      let targetUid = null;
-      let targetUser = null;
-
-      if (snap.exists()) {
-        snap.forEach((child) => {
-          const u = child.val();
-          if (
-            (u.email && u.email.toLowerCase().includes(query)) ||
-            (u.displayName && u.displayName.toLowerCase().includes(query)) ||
-            child.key === query
-          ) {
-            targetUid = child.key;
-            targetUser = u;
-          }
-        });
-      }
-
-      if (!targetUid) throw new Error(`Aucune demande trouvée pour "${toolArgs.email_ou_nom}".`);
-
-      await update(ref(database, `users/${targetUid}`), { status: "approved" });
+      requireAdmin();
+      const user = await findAccount(toolArgs.email_ou_nom, (u) => u.status === "pending");
+      const roleDowngraded = await approvePendingAccount(user.uid);
       await loadAdminKPIs();
-
-      return {
-        succes: true,
-        message: `Compte de ${targetUser.displayName || targetUser.email} validé avec succès.`,
-      };
+      return { succes: true, message: `Compte de ${user.label} validé${roleDowngraded ? " comme élève (rôle administrateur non accordé)" : ""}.` };
     }
 
     case "refuser_ou_supprimer_compte": {
-      if (!isAdmin) throw new Error("🚫 Accès Refusé : Réservé aux Administrateurs.");
-      const query = String(toolArgs.user_uid_ou_email || "").toLowerCase().trim();
-      const snap = await get(ref(database, "users"));
-      let targetUid = null;
-      let targetUser = null;
-
-      if (snap.exists()) {
-        snap.forEach((child) => {
-          const u = child.val();
-          if (
-            (u.email && u.email.toLowerCase().includes(query)) ||
-            (u.displayName && u.displayName.toLowerCase().includes(query)) ||
-            child.key === query
-          ) {
-            targetUid = child.key;
-            targetUser = u;
-          }
-        });
-      }
-
-      if (!targetUid) throw new Error(`Compte introuvable pour "${toolArgs.user_uid_ou_email}".`);
-
-      await remove(ref(database, `users/${targetUid}`));
-      await remove(ref(database, `student_data/${targetUid}`));
-      if (targetUser.parentLinkCode) {
-        await remove(ref(database, `parent_codes/${targetUser.parentLinkCode}`));
-      }
-      await loadAdminKPIs();
-
-      return {
-        succes: true,
-        message: `Compte de ${targetUser.displayName || targetUser.email} supprimé.`,
-      };
+      requireAdmin();
+      const user = await findAccount(toolArgs.user_uid_ou_email);
+      if (user.uid === state.currentUser?.uid) throw new Error("Vous ne pouvez pas supprimer votre propre compte.");
+      return askConfirmation("Supprimer le compte", `Supprimer définitivement ${user.label} et toutes ses données ?`, async () => {
+        await remove(ref(database, `users/${user.uid}`));
+        await remove(ref(database, `student_data/${user.uid}`));
+        if (user.parentLinkCode) await remove(ref(database, `parent_codes/${user.parentLinkCode}`));
+        await loadAdminKPIs();
+        return `Compte supprimé : ${user.label}.`;
+      });
     }
 
     case "activer_option_ia_compte": {
-      if (!isAdmin) throw new Error("🚫 Accès Refusé : Réservé aux Administrateurs.");
-      const query = String(toolArgs.user_uid_ou_email || "").toLowerCase().trim();
-      const snap = await get(ref(database, "users"));
-      let targetUid = null;
-
-      if (snap.exists()) {
-        snap.forEach((child) => {
-          const u = child.val();
-          if (
-            (u.email && u.email.toLowerCase().includes(query)) ||
-            (u.displayName && u.displayName.toLowerCase().includes(query)) ||
-            child.key === query
-          ) {
-            targetUid = child.key;
-          }
-        });
-      }
-
-      if (!targetUid) throw new Error(`Utilisateur introuvable.`);
-      await update(ref(database, `users/${targetUid}`), { tutorAiEnabled: Boolean(toolArgs.statut) });
+      requireAdmin();
+      const user = await findAccount(toolArgs.user_uid_ou_email);
+      const enabled = Boolean(toolArgs.statut);
+      await update(ref(database, `users/${user.uid}`), { tutorAiEnabled: enabled });
       await loadAdminKPIs();
-
-      return {
-        succes: true,
-        message: `Option IA mise à jour (${toolArgs.statut ? "Activée" : "Désactivée"}).`,
-      };
+      return { succes: true, message: `Tuteur IA ${enabled ? "activé" : "désactivé"} pour ${user.label}.` };
     }
 
     case "publier_annonce_globale": {
-      if (!isAdmin) throw new Error("🚫 Accès Refusé : Réservé aux Administrateurs.");
+      requireAdmin();
+      const { titre, contenu } = toolArgs;
+      if (!titre || !contenu) throw new Error("Précisez le titre et le texte de l'annonce.");
       const newId = Date.now().toString();
       await set(ref(database, `system_config/announcements/${newId}`), {
         id: newId,
-        title: toolArgs.titre,
-        content: toolArgs.contenu,
+        title: titre,
+        content: contenu,
         date: new Date().toLocaleDateString("fr-FR"),
         author: profile.displayName || "Admin",
       });
-      return {
-        succes: true,
-        message: `Annonce "${toolArgs.titre}" publiée.`,
-      };
+      return { succes: true, message: `Annonce « ${titre} » publiée.` };
     }
 
     case "inspecter_planning_eleve": {
-      if (!isAdmin) throw new Error("🚫 Accès Refusé : Réservé aux Administrateurs.");
-      const query = String(toolArgs.student_uid_ou_nom || "").toLowerCase().trim();
-      const snap = await get(ref(database, "users"));
-      let targetUid = null;
-      let targetUser = null;
-
-      if (snap.exists()) {
-        snap.forEach((child) => {
-          const u = child.val();
-          if (
-            (u.email && u.email.toLowerCase().includes(query)) ||
-            (u.displayName && u.displayName.toLowerCase().includes(query)) ||
-            child.key === query
-          ) {
-            targetUid = child.key;
-            targetUser = u;
-          }
-        });
-      }
-
-      if (!targetUid) throw new Error(`Élève introuvable.`);
-      if (window.inspectStudentByAdmin) {
-        await window.inspectStudentByAdmin(targetUid);
-      }
-
-      return {
-        succes: true,
-        message: `Supervision active pour : ${targetUser.displayName || targetUser.email}.`,
-      };
+      requireAdmin();
+      const user = await findAccount(toolArgs.student_uid_ou_nom, (u) => u.role !== "parent");
+      await window.inspectStudentByAdmin(user.uid);
+      return { succes: true, message: `Planning de ${user.label} affiché.` };
     }
 
     default:
-      throw new Error(`Action inconnue : "${toolName}".`);
+      throw new Error(`Action inconnue : « ${toolName} ».`);
   }
 }
 
 // ============================================================
-// 3. ENVOI DIRECT DU TEXTE BRUT À GEMINI SANS PARSING LOCAL
+// 3. ENVOI DE LA DEMANDE À GEMINI
 // ============================================================
 export async function executeJarvisCommand(rawUserText) {
   const text = (rawUserText || "").trim();
@@ -816,188 +747,58 @@ export async function executeJarvisCommand(rawUserText) {
     alert("Veuillez d'abord prononcer ou saisir une commande.");
     return;
   }
+  if (!getAiApiKey()) {
+    window.openAiSettingsModal();
+    alert("Enregistrez d'abord votre clé Google Gemini.");
+    return;
+  }
 
   showLoading("JARVIS exécute...");
   setJarvisOrbState("thinking", "ANALYSE DE L'ORDRE...");
   const feedbackBox = document.getElementById("aiFeedbackBox");
   const transcriptEl = document.getElementById("jarvisLiveTranscript");
-  if (transcriptEl) {
-    transcriptEl.style.display = "block";
-    transcriptEl.innerHTML = `<div class="user-text">🗣️ <b>Ordre :</b> ${text}</div>`;
-  }
-
-  const apiKey = getAiApiKey();
-  const rawModel = getAiModelName();
-  let modelName = rawModel || "gemini-2.5-flash";
-
-  const profile = state.currentUserProfile || {};
-  const email = (state.currentUser?.email || profile.email || "").toLowerCase().trim();
-  const isAdmin =
-    profile.role === "admin" ||
-    email === "ahmedazzouzi72@gmail.com" ||
-    email === "admin@agenda.tn" ||
-    email === "admin@planningbac.tn";
-
-  let finalAssistantMessage = "";
+  const isAdmin = state.currentUserProfile?.role === "admin";
+  let answer = "";
 
   try {
-    if (!apiKey) {
-      hideLoading();
-      window.openAiSettingsModal();
-      return "Veuillez renseigner votre clé API Google Gemini dans les paramètres.";
-    }
-
     const now = new Date();
-    const dayNames = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"];
-    const currentDayName = dayNames[now.getDay()];
-    const todayIso = now.toISOString().split("T")[0];
-    const currentTime = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+    const nextDays = Array.from({ length: 8 }, (_, i) => addDays(now, i))
+      .map((d) => `${DAY_NAMES[weekdayIndex(d)]} ${toDateKey(d)}`)
+      .join(", ");
+    const system = `Tu es l'assistant d'un agenda de lycéens tunisiens préparant le bac. Tu comprends le français, l'arabe et le tunisien (derja, arabizi).
+Maintenant : ${DAY_NAMES[weekdayIndex(now)]} ${toDateKey(now)}, ${formatM(now.getHours() * 60 + now.getMinutes())}. Prochains jours : ${nextDays}.
+Rôle de l'utilisateur : ${isAdmin ? "administrateur" : "élève"}.
+Appelle un outil par action demandée (plusieurs outils si la phrase contient plusieurs actions). N'invente jamais une matière, une date ou un compte : s'il manque une information indispensable, pose une question courte. Pour une séance unique (« demain », « ce samedi »), fréquence « Ce jour seulement » ; « tous les… » ou « chaque… », « Chaque semaine ».
+Sans outil adapté, réponds en une ou deux phrases, sans markdown.`;
 
-    // 1. SYSTEM INSTRUCTION ALLÉGÉ AU STRICT NÉCESSAIRE (RAPIDITÉ MAXIMALE)
-    const systemInstruction = `Assistant JARVIS Bac tunisien. Date: ${currentDayName} ${todayIso} ${currentTime}. Rôle: ${isAdmin ? "admin" : "student"}. Exécute l'outil approprié avec les horaires exacts dictés, ou réponds très brièvement en 1 phrase directe sans markdown.`;
+    const result = await askGemini({
+      system,
+      contents: [{ role: "user", parts: [{ text }] }],
+      tools: isAdmin ? STUDENT_TOOLS_DECLARATIONS.concat(ADMIN_TOOLS_DECLARATIONS) : STUDENT_TOOLS_DECLARATIONS,
+    });
 
-    // 2. ROUTAGE INTELLIGENT D'OUTILS (TOOL CONFIG OPTIMISÉ)
-    const isExplicitAdminDemand = isAdmin && /approuv|valid|refus|supprim.*compte|annonc|publi|inspect|supervis|tuteur.*activ|ia.*activ/i.test(text);
-    const activeTools = isExplicitAdminDemand
-      ? STUDENT_TOOLS_DECLARATIONS.concat(ADMIN_TOOLS_DECLARATIONS)
-      : STUDENT_TOOLS_DECLARATIONS;
-
-    const requestBody = {
-      contents: [
-        {
-          role: "user",
-          parts: [{ text: text }],
-        },
-      ],
-      systemInstruction: {
-        parts: [{ text: systemInstruction }],
-      },
-      tools: [
-        {
-          functionDeclarations: activeTools,
-        },
-      ],
-      generationConfig: {
-        temperature: 0.2,     // Réduit le temps de calcul
-        maxOutputTokens: 150, // Réponses orales ultra-courtes et instantanées
-      },
-    };
-
-    const candidateModels = [
-      modelName,
-      "gemini-2.5-flash",
-      "gemini-2.5-pro",
-      "gemini-1.5-flash",
-      "gemini-1.5-pro",
-    ].filter((m, idx, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === idx);
-
-    let response = null;
-    let successfulModel = "";
-    let lastErrorDetails = "";
-
-    for (const curMod of candidateModels) {
-      const endpoints = ["v1beta", "v1"];
-      for (const apiVer of endpoints) {
-        const targetUrl = `https://generativelanguage.googleapis.com/${apiVer}/models/${curMod}:generateContent?key=${apiKey}`;
+    if (result.calls.length) {
+      // On attend le vrai résultat de chaque action avant de l'annoncer
+      const messages = [];
+      for (const call of result.calls) {
         try {
-          const res = await fetch(targetUrl, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(requestBody),
-          });
-
-          if (res.ok) {
-            response = res;
-            successfulModel = curMod;
-            localStorage.setItem("gemini_model_name", curMod);
-            break;
-          } else {
-            const errData = await res.json().catch(() => ({}));
-            lastErrorDetails = errData.error?.message || `HTTP ${res.status}`;
-            console.warn(`Modèle ${curMod} (${apiVer}) indisponible (${res.status}):`, lastErrorDetails);
-          }
-        } catch (fErr) {
-          lastErrorDetails = fErr.message;
+          messages.push((await executeJarvisToolCall(call.name, call.args || {})).message);
+        } catch (e) {
+          messages.push(`⚠️ ${e.message}`);
         }
       }
-      if (response && response.ok) break;
-    }
-
-    if (!response || !response.ok) {
-      throw new Error(`Erreur API Gemini : ${lastErrorDetails || "Aucun modèle n'a pu répondre."}`);
-    }
-
-    hideLoading();
-
-    const resData = await response.json();
-    const candidate = resData.candidates?.[0]?.content;
-    const parts = candidate?.parts || [];
-
-    const functionCallPart = parts.find((p) => p.functionCall || p.function_call);
-
-    if (functionCallPart) {
-      const call = functionCallPart.functionCall || functionCallPart.function_call;
-      const callArgs = call.args || {};
-
-      // 3. GÉNÉRATION DE LA RÉPONSE ORALE IMMÉDIATE SANS ATTENDRE FIREBASE
-      let instantSpeech = "";
-      if (call.name === "ajouter_seance") {
-        const sSub = callArgs.matiere || "Cours";
-        const sDay = callArgs.jour || "demain";
-        const sStart = callArgs.heure_debut || "8h";
-        const sEnd = callArgs.heure_fin || "10h";
-        instantSpeech = `Séance de ${sSub} ajoutée pour ${sDay} de ${sStart} à ${sEnd}.`;
-      } else if (call.name === "supprimer_seance") {
-        instantSpeech = `Séance supprimée du planning.`;
-      } else if (call.name === "vider_planning") {
-        instantSpeech = `Planning vidé avec succès.`;
-      } else if (call.name === "regler_minuteur") {
-        instantSpeech = `Minuteur réglé sur ${callArgs.duree_minutes || 45} minutes.`;
-      } else if (call.name === "programmer_examen") {
-        instantSpeech = `Examen de ${callArgs.matiere || "cours"} programmé pour le ${callArgs.date || "planning"}.`;
-      } else if (call.name === "approuver_demande_compte") {
-        instantSpeech = `Demande de compte approuvée.`;
-      } else if (call.name === "refuser_ou_supprimer_compte") {
-        instantSpeech = `Compte supprimé avec succès.`;
-      } else if (call.name === "publier_annonce_globale") {
-        instantSpeech = `Annonce publiée avec succès.`;
-      } else if (call.name === "inspecter_planning_eleve") {
-        instantSpeech = `Supervision active pour l'élève.`;
-      } else if (call.name === "activer_option_ia_compte") {
-        instantSpeech = `Option IA mise à jour.`;
-      } else {
-        instantSpeech = "Ordre exécuté avec succès.";
-      }
-
-      finalAssistantMessage = instantSpeech;
-
-      // Déclenchement vocal immédiat (sub-seconde)
-      speakJarvisVoice(instantSpeech);
-
-      // Exécution Firebase asynchrone non bloquante en arrière-plan
-      executeJarvisToolCall(call.name, callArgs).then((res) => {
-        if (res && res.message) {
-          finalAssistantMessage = res.message;
-          if (transcriptEl) {
-            transcriptEl.innerHTML = `
-              <div class="user-text">🗣️ <b>Ordre :</b> ${text}</div>
-              <div class="jarvis-text">🤖 <b>JARVIS :</b> ${finalAssistantMessage}</div>
-            `;
-          }
-        }
-      }).catch((e) => console.warn("Erreur background tool:", e));
+      answer = messages.join("\n");
     } else {
-      finalAssistantMessage = parts.map((p) => p.text || "").join(" ").trim();
-      speakJarvisVoice(finalAssistantMessage);
+      answer = result.text;
     }
   } catch (err) {
-    hideLoading();
-    console.error("Erreur direct Gemini:", err);
-    finalAssistantMessage = `⚠️ Erreur : ${err.message}`;
-    speakJarvisVoice(finalAssistantMessage);
+    console.error("Erreur assistant:", err);
+    answer = `⚠️ ${err.message}`;
   }
 
   hideLoading();
+  speakJarvisVoice(answer.replace(/⚠️/g, ""));
+  const answerHtml = escapeHtml(answer).replace(/\n/g, "<br>");
 
   if (feedbackBox) {
     feedbackBox.style.display = "block";
@@ -1019,7 +820,7 @@ export async function executeJarvisCommand(rawUserText) {
           </button>
         </div>
         <div style="font-size:13px; line-height:1.5; color:#e2e8f0;">
-          ${finalAssistantMessage.replace(/\n/g, "<br>")}
+          ${answerHtml}
         </div>
       </div>
     `;
@@ -1029,12 +830,12 @@ export async function executeJarvisCommand(rawUserText) {
   if (transcriptEl) {
     transcriptEl.style.display = "block";
     transcriptEl.innerHTML = `
-      <div class="user-text">🗣️ <b>Ordre :</b> ${text}</div>
-      <div class="jarvis-text">🤖 <b>JARVIS :</b> ${finalAssistantMessage}</div>
+      <div class="user-text">🗣️ <b>Ordre :</b> ${escapeHtml(text)}</div>
+      <div class="jarvis-text">🤖 <b>JARVIS :</b> ${answerHtml}</div>
     `;
   }
 
-  return finalAssistantMessage;
+  return answer;
 }
 
 // ============================================================
@@ -1118,7 +919,7 @@ export function startJarvisAdminRecording() {
       }
       if (transcriptEl && combined) {
         transcriptEl.style.display = "block";
-        transcriptEl.innerHTML = `<div class="user-text">🗣️ <b>Dictée :</b> ${combined}</div>`;
+        transcriptEl.innerHTML = `<div class="user-text">🗣️ <b>Dictée :</b> ${escapeHtml(combined)}</div>`;
       }
     };
 
@@ -1159,7 +960,7 @@ export async function executeJarvisAdminCommandDirect() {
   const transcriptEl = document.getElementById("jarvisLiveTranscript");
   if (transcriptEl) {
     transcriptEl.style.display = "block";
-    transcriptEl.innerHTML = `<div class="user-text">⚡ <b>Ordre en cours :</b> ${rawText}</div>`;
+    transcriptEl.innerHTML = `<div class="user-text">⚡ <b>Ordre en cours :</b> ${escapeHtml(rawText)}</div>`;
   }
 
   await executeJarvisCommand(rawText);

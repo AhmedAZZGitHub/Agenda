@@ -26,6 +26,37 @@ export const state = {
   currentBacSubjectId: "math",
 };
 
+/** Échappe un texte saisi par un utilisateur avant de l'insérer dans du HTML. */
+export function escapeHtml(value) {
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+/**
+ * Échappe une valeur placée entre apostrophes dans un attribut onclick="...('valeur')".
+ * escapeHtml ne suffit pas ici : le navigateur décode les entités avant d'exécuter le code.
+ */
+export function escapeJs(value) {
+  if (value === null || value === undefined) return "";
+  return String(value).replace(/[^A-Za-z0-9 _.@-]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
+/** N'accepte qu'un lien http(s) ou relatif (bloque javascript:, data:, etc.). */
+export function safeUrl(url) {
+  if (!url) return null;
+  try {
+    const protocol = new URL(url, window.location.href).protocol;
+    return ["http:", "https:", window.location.protocol].includes(protocol) ? String(url) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 export function getStudentPath(subPath = "") {
   const uid = state.activeStudentUid || (state.currentUser && state.currentUser.uid) || "guest_demo";
   const cleanSub = (subPath || "").replace(/^\/+/, "");
@@ -73,12 +104,24 @@ export function playBeep() {
   // Tous les sons et bips sont désactivés dans l'application
 }
 
+/**
+ * Coefficients qui dépendent de la section.
+ * Section Mathématiques : SVT coefficient 1 (imprimé sur les sujets officiels inclus dans l'application).
+ */
+export function getSectionCoef(subjectId) {
+  const section = (state.activeStudentProfile || state.currentUserProfile)?.section || "Mathematiques";
+  const isMath = section === "Mathematiques";
+  if (subjectId === "svt") return isMath ? 1 : 4;
+  if (subjectId === "info") return isMath ? 1 : 3;
+  return 1;
+}
+
 export function getSubjectMeta(sub = "") {
   const s = (sub || "").toLowerCase();
   if (s.includes("math")) return { cls: "ev-math", ico: "📐", name: "Mathématiques", coef: 4 };
   if (s.includes("phys") || s.includes("chim")) return { cls: "ev-phys", ico: "🔬", name: "Sciences Physiques", coef: 4 };
-  if (s.includes("svt") || s.includes("scie") || s.includes("3ouloum")) return { cls: "ev-svt", ico: "🧬", name: "Sciences SVT", coef: 4 };
-  if (s.includes("info") || s.includes("tic") || s.includes("algo")) return { cls: "ev-info", ico: "💻", name: "Informatique", coef: 3 };
+  if (s.includes("svt") || s.includes("scie") || s.includes("3ouloum")) return { cls: "ev-svt", ico: "🧬", name: "Sciences SVT", coef: getSectionCoef("svt") };
+  if (s.includes("info") || s.includes("tic") || s.includes("algo")) return { cls: "ev-info", ico: "💻", name: "Informatique", coef: getSectionCoef("info") };
   if (s.includes("philo") || s.includes("falsafa")) return { cls: "ev-philo", ico: "🧠", name: "Philosophie", coef: 1 };
   if (s.includes("arab") || s.includes("3arbi")) return { cls: "ev-arabe", ico: "📖", name: "Arabe", coef: 1 };
   if (s.includes("fran") || s.includes("french")) return { cls: "ev-francais", ico: "🇫🇷", name: "Français", coef: 1 };

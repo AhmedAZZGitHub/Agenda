@@ -9,10 +9,12 @@ import {
   formatM,
   getSubjectMeta,
   getEventStatus,
+  escapeHtml,
+  escapeJs,
   showLoading,
   hideLoading,
-} from "./state.js?v=21.0";
-import { renderDetailSessionMap, initEditPickerMap } from "./maps.js?v=21.0";
+} from "./state.js?v=21.6";
+import { renderDetailSessionMap, initEditPickerMap } from "./maps.js?v=21.6";
 
 let activeDetailSessionId = null;
 let activeDetailSessionDate = null;
@@ -220,7 +222,7 @@ export function renderPc() {
     let headerColor = isToday ? "#fff" : (isPast ? "var(--muted)" : "var(--text)");
     let headerOpacity = isPast ? "opacity: 0.7;" : "";
 
-    pHead.innerHTML += `<div style="background:${headerBg};color:${headerColor};${headerOpacity}border-radius:10px;padding:6px;text-align:center;font-weight:700;font-size:12px;cursor:pointer;transition:all 0.2s ease;" onclick="window.curDayIdx=${i};window.render();">${state.days[i]}${isToday ? ' <span style="font-size:9px;background:rgba(255,255,255,0.25);padding:1px 4px;border-radius:99px;font-weight:900;">Auj.</span>' : ''}<br><span style="font-size:10px;opacity:0.85;">${d.getDate()} ${state.months[d.getMonth()]}</span></div>`;
+    pHead.innerHTML += `<div style="background:${headerBg};color:${headerColor};${headerOpacity}border-radius:10px;padding:6px;text-align:center;font-weight:700;font-size:12px;cursor:pointer;transition:all 0.2s ease;" onclick="window.selectDay(${i})">${state.days[i]}${isToday ? ' <span style="font-size:9px;background:rgba(255,255,255,0.25);padding:1px 4px;border-radius:99px;font-weight:900;">Auj.</span>' : ''}<br><span style="font-size:10px;opacity:0.85;">${d.getDate()} ${state.months[d.getMonth()]}</span></div>`;
   }
 
   const tCol = document.getElementById("timeCol");
@@ -289,14 +291,14 @@ export function renderPc() {
               ${status.text}
             </div>
             <div style="font-weight:800; font-size:11px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
-              ${meta.ico} ${ev.sub}
+              ${meta.ico} ${escapeHtml(ev.sub)}
             </div>
-            ${isPart && ev.teacher ? `<div style="font-size:9.5px; font-weight:700; color:#7c3aed; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">👨‍🏫 ${ev.teacher}</div>` : ""}
+            ${isPart && ev.teacher ? `<div style="font-size:9.5px; font-weight:700; color:#7c3aed; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">👨‍🏫 ${escapeHtml(ev.teacher)}</div>` : ""}
             <div style="margin-top:1px; display:flex; gap:2px; flex-wrap:wrap;">
-              ${isPart ? `<span class="tag-meta tag-particular-loc" onclick="event.stopPropagation(); window.openMapViewer('${ev.id}')" title="Cours particulier ${ev.teacher ? `avec ${ev.teacher}` : ''} - Voir sur la carte">📍 ${ev.location?.address ? (ev.location.address.length > 12 ? ev.location.address.substring(0, 12) + "..." : ev.location.address) : "Particulier"}</span>` : ""}
+              ${isPart ? `<span class="tag-meta tag-particular-loc" onclick="event.stopPropagation(); window.openMapViewer('${escapeJs(ev.id)}')" title="Cours particulier ${ev.teacher ? `avec ${escapeHtml(ev.teacher)}` : ''} - Voir sur la carte">📍 ${escapeHtml(ev.location?.address ? (ev.location.address.length > 12 ? ev.location.address.substring(0, 12) + "..." : ev.location.address) : "Particulier")}</span>` : ""}
               ${isQuin ? `<span class="tag-meta" style="background:#f59e0b; color:white;">⏳ 1/2</span>` : ""}
               ${isSingle ? `<span class="tag-meta" style="background:#ec4899; color:white;">📍 Unique</span>` : ""}
-              ${hasTodo ? `<span class="tag-meta" style="${isDone ? "background:#059669; color:white; font-weight:800;" : "background:#ea580c; color:white; font-weight:800;"}" onclick="event.stopPropagation(); window.toggleSessionTodoDone('${ev.id}', '${dateKey}', event)" title="Exercices pour le ${dateKey} : ${todoObj.todo.replace(/"/g, '&quot;')} (Cliquer pour basculer Fait/Non fait)">${isDone ? "✅ Ex. Fait" : "⏳ Ex. À faire"}</span>` : ""}
+              ${hasTodo ? `<span class="tag-meta" style="${isDone ? "background:#059669; color:white; font-weight:800;" : "background:#ea580c; color:white; font-weight:800;"}" onclick="event.stopPropagation(); window.toggleSessionTodoDone('${escapeJs(ev.id)}', '${dateKey}', event)" title="Exercices pour le ${dateKey} : ${escapeHtml(todoObj.todo)} (Cliquer pour basculer Fait/Non fait)">${isDone ? "✅ Ex. Fait" : "⏳ Ex. À faire"}</span>` : ""}
             </div>
           </div>
           <div style="font-size:9px; opacity:0.85; font-weight:700;">${formatM(ev.s)} - ${formatM(ev.e)}</div>
@@ -329,7 +331,7 @@ export function renderMob() {
     const isPast = dayDate < todayDate;
 
     sc.innerHTML += `
-      <div class="mob-chip ${i === state.curDayIdx ? "active" : ""} ${isPast ? "chip-past" : ""}" onclick="window.curDayIdx=${i};window.render();">
+      <div class="mob-chip ${i === state.curDayIdx ? "active" : ""} ${isPast ? "chip-past" : ""}" onclick="window.selectDay(${i})">
         <div style="font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:3px;">
           ${state.days[i].substring(0, 3)} ${isToday ? '<span style="font-size:8px;">🔵</span>' : ""}
         </div>
@@ -375,23 +377,23 @@ export function renderMob() {
     const isDone = todoObj && todoObj.todoDone === true;
 
     ml.innerHTML += `
-      <div class="mob-card ${typeClass} ${meta.cls} ${status.class}" style="cursor: pointer;" onclick="window.openSessionDetails('${ev.id}', '${curDateKey}')">
+      <div class="mob-card ${typeClass} ${meta.cls} ${status.class}" style="cursor: pointer;" onclick="window.openSessionDetails('${escapeJs(ev.id)}', '${curDateKey}')">
         <div>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:4px; margin-bottom:3px;">
             ${typePill}
             ${status.text}
           </div>
-          <div style="font-size:15px;font-weight:800;">${meta.ico} ${ev.sub}</div>
-          ${isPart && ev.teacher ? `<div style="font-size:12px; font-weight:700; color:#7c3aed; margin-top:1px;">👨‍🏫 Professeur : ${ev.teacher}</div>` : ""}
+          <div style="font-size:15px;font-weight:800;">${meta.ico} ${escapeHtml(ev.sub)}</div>
+          ${isPart && ev.teacher ? `<div style="font-size:12px; font-weight:700; color:#7c3aed; margin-top:1px;">👨‍🏫 Professeur : ${escapeHtml(ev.teacher)}</div>` : ""}
           <div style="margin:4px 0; display:flex; gap:3px; flex-wrap:wrap;">
-            ${isPart ? `<span class="tag-meta tag-particular-loc" style="background:#7c3aed; color:white; font-weight:800;">📍 ${ev.location?.address || "Cours Particulier"}</span>` : ""}
+            ${isPart ? `<span class="tag-meta tag-particular-loc" style="background:#7c3aed; color:white; font-weight:800;">📍 ${escapeHtml(ev.location?.address || "Cours Particulier")}</span>` : ""}
             ${isQuin ? `<span class="tag-meta" style="background:#f59e0b; color:white;">⏳ 1/2 quinzaine</span>` : ""}
             ${isSingle ? `<span class="tag-meta" style="background:#ec4899; color:white;">📍 Unique</span>` : ""}
-            ${hasTodo ? `<span class="tag-meta" style="${isDone ? "background:#059669; color:white; font-weight:800;" : "background:#ea580c; color:white; font-weight:800;"}" onclick="event.stopPropagation(); window.toggleSessionTodoDone('${ev.id}', '${curDateKey}', event)" title="Cliquer pour basculer Fait/Non fait">${isDone ? "✅ Exercices Faits" : "⏳ Exercices À faire"}</span>` : ""}
+            ${hasTodo ? `<span class="tag-meta" style="${isDone ? "background:#059669; color:white; font-weight:800;" : "background:#ea580c; color:white; font-weight:800;"}" onclick="event.stopPropagation(); window.toggleSessionTodoDone('${escapeJs(ev.id)}', '${curDateKey}', event)" title="Cliquer pour basculer Fait/Non fait">${isDone ? "✅ Exercices Faits" : "⏳ Exercices À faire"}</span>` : ""}
           </div>
           <div style="font-size:12px;opacity:0.85;font-weight:600;">🕒 ${formatM(ev.s)} - ${formatM(ev.e)}</div>
         </div>
-        <button onclick="event.stopPropagation(); window.openSessionDetails('${ev.id}', '${curDateKey}')" style="border:none;background:none;font-size:18px;cursor:pointer;" title="Détails & Modification">ℹ️</button>
+        <button onclick="event.stopPropagation(); window.openSessionDetails('${escapeJs(ev.id)}', '${curDateKey}')" style="border:none;background:none;font-size:18px;cursor:pointer;" title="Détails & Modification">ℹ️</button>
       </div>
     `;
   });
@@ -412,6 +414,12 @@ export function shift(d) {
       state.curDayIdx = newDay;
     }
   }
+  render();
+}
+
+/** Choix d'un jour (en-tête de la semaine ou pastilles du téléphone). */
+export function selectDay(index) {
+  state.curDayIdx = index;
   render();
 }
 
@@ -1057,16 +1065,16 @@ export function renderExams() {
     card.innerHTML = `
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:8px;">
         <div>
-          <div style="font-weight:900; font-size:15px; color:var(--text);">${meta.ico} ${ex.sub}</div>
-          <div style="font-size:12px; color:var(--primary); font-weight:800; margin-top:2px;">${ex.type}</div>
+          <div style="font-weight:900; font-size:15px; color:var(--text);">${meta.ico} ${escapeHtml(ex.sub)}</div>
+          <div style="font-size:12px; color:var(--primary); font-weight:800; margin-top:2px;">${escapeHtml(ex.type)}</div>
         </div>
-        <span style="font-size:11px; font-weight:800; background:var(--dash); color:var(--text); padding:4px 10px; border-radius:99px; white-space:nowrap;">📅 ${formattedDate}</span>
+        <span style="font-size:11px; font-weight:800; background:var(--dash); color:var(--text); padding:4px 10px; border-radius:99px; white-space:nowrap;">📅 ${escapeHtml(formattedDate)}</span>
       </div>
-      ${ex.desc ? `<div style="font-size:12px; opacity:0.9; line-height:1.4; color:var(--text); background:var(--dash); padding:8px 12px; border-radius:10px;">📖 <b>Programme :</b> ${ex.desc}</div>` : ""}
+      ${ex.desc ? `<div style="font-size:12px; opacity:0.9; line-height:1.4; color:var(--text); background:var(--dash); padding:8px 12px; border-radius:10px;">📖 <b>Programme :</b> ${escapeHtml(ex.desc)}</div>` : ""}
       ${
         !state.isReadOnly
           ? `<div style="display:flex; justify-content:flex-end; border-top:1px solid var(--dash); padding-top:8px; margin-top:4px;">
-              <button class="btn-action" style="color:#ef4444; border-color:#fca5a5; font-size:11.5px; padding:4px 10px;" onclick="window.deleteExam('${ex.id}')">🗑️ Supprimer</button>
+              <button class="btn-action" style="color:#ef4444; border-color:#fca5a5; font-size:11.5px; padding:4px 10px;" onclick="window.deleteExam('${escapeJs(ex.id)}')">🗑️ Supprimer</button>
             </div>`
           : ""
       }
@@ -1093,7 +1101,8 @@ export function renderStatsData() {
   const subjectsMap = {};
   let totalMinutes = 0;
 
-  state.db.forEach((ev) => {
+  // Seulement les séances qui ont lieu dans la semaine affichée (ni annulées, ni terminées, ni d'une autre semaine)
+  state.db.filter((ev) => shouldShowSession(ev, ev.day, state.currentMonday)).forEach((ev) => {
     const isHome = ev.type && ev.type.toLowerCase().includes("maison");
     const isOnline = ev.type && ev.type.toLowerCase().includes("ligne");
 
@@ -1144,7 +1153,7 @@ export function renderStatsData() {
     listCard.innerHTML += `
       <div style="display:flex; flex-direction:column; gap:6px;">
         <div style="display:flex; justify-content:space-between; font-size:13px; font-weight:800;">
-          <span style="color:var(--text);">${meta.ico} ${name}</span>
+          <span style="color:var(--text);">${meta.ico} ${escapeHtml(name)}</span>
           <span style="color:var(--primary); font-family:'JetBrains Mono', monospace;">${hours}h (${pct}%)</span>
         </div>
         <div style="height:10px; background:var(--dash); border-radius:99px; overflow:hidden;">
@@ -1440,6 +1449,7 @@ window.setLayout = setLayout;
 window.render = render;
 window.shift = shift;
 window.goToToday = goToToday;
+window.selectDay = selectDay;
 window.clearAllData = clearAllData;
 window.clearLyceeData = clearLyceeData;
 window.saveEvent = saveEvent;

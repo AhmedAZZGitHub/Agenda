@@ -1,7 +1,7 @@
 // js/notifications.js
 // Système de Notifications et Rappels Intelligents pour les Cours et Séances d'Étude
 
-import { state, formatM, getSubjectMeta, getMon } from "./state.js?v=21.0";
+import { state, formatM, getSubjectMeta, getMon, escapeHtml } from "./state.js?v=21.6";
 
 const sentNotifications = new Set();
 
@@ -139,10 +139,10 @@ export function showInAppToast(title, body, icon = "🔔") {
   `;
 
   toast.innerHTML = `
-    <div style="font-size: 26px; line-height: 1;">${icon}</div>
+    <div style="font-size: 26px; line-height: 1;">${escapeHtml(icon)}</div>
     <div style="flex: 1;">
-      <div style="font-weight: 800; font-size: 14px; color: var(--text);">${title}</div>
-      <div style="font-size: 12.5px; opacity: 0.9; margin-top: 4px; line-height: 1.4; color: var(--text);">${body}</div>
+      <div style="font-weight: 800; font-size: 14px; color: var(--text);">${escapeHtml(title)}</div>
+      <div style="font-size: 12.5px; opacity: 0.9; margin-top: 4px; line-height: 1.4; color: var(--text);">${escapeHtml(body).replace(/\n/g, "<br>")}</div>
     </div>
     <button style="background: none; border: none; font-size: 16px; cursor: pointer; color: var(--muted); padding: 0 4px;" onclick="this.parentElement.remove()">✕</button>
   `;
@@ -200,7 +200,7 @@ export function checkUpcomingSessions() {
         const sessionKind = isPart ? (ev.teacher ? `Cours Particulier (Prof: ${ev.teacher})` : "Cours Particulier") : "Cours en Ligne";
         sendAppNotification(
           `⏳ Dans ${minsUntilStart} min : ${meta.ico} ${ev.sub} (${sessionKind})`,
-          `📝 <b>Rappel Devoirs :</b> ${todoSummary}\n🕒 Début à ${formatM(ev.s)} (jusqu'à ${formatM(ev.e)})`,
+          `📝 Rappel Devoirs : ${todoSummary}\n🕒 Début à ${formatM(ev.s)} (jusqu'à ${formatM(ev.e)})`,
           "📍",
           notifKey
         );
@@ -215,7 +215,7 @@ export function checkUpcomingSessions() {
         const sessionKind = isHome ? "🏠 Étude à la maison" : isOnline ? "🌐 Cours en Ligne" : isPart ? (ev.teacher ? `📍 Cours Particulier (Prof: ${ev.teacher})` : "📍 Cours Particulier") : "🏫 Cours";
         sendAppNotification(
           `🔔 Début de votre séance : ${meta.ico} ${ev.sub}`,
-          `🎯 <b>${sessionKind}</b> en cours de <b>${formatM(ev.s)}</b> à <b>${formatM(ev.e)}</b>.\n${hasTodo && !isDone ? "⚠️ N'oubliez pas vos exercices : " + todoObj.todo : "Bonne concentration et bon travail !"}`,
+          `🎯 ${sessionKind} en cours de ${formatM(ev.s)} à ${formatM(ev.e)}.\n${hasTodo && !isDone ? "⚠️ N'oubliez pas vos exercices : " + todoObj.todo : "Bonne concentration et bon travail !"}`,
           "🎯",
           notifKey
         );

@@ -2,35 +2,21 @@
 // Point d'Entrée Principal de l'Application
 
 import { auth, onAuthStateChanged } from "./firebase-config.js";
-import { state, setAppColorTheme, setDarkMode } from "./state.js?v=21.0";
-import { loadUserProfile, detachAllDataListeners, renderUserProfileBar, updateReadOnlyUI } from "./auth.js?v=21.0";
-import { render, updateBacCountdown, updateHomeStreak } from "./calendar.js?v=21.0";
-import { initBacArchiveTabs, switchTrimester } from "./grades.js?v=21.0";
+import { state, setAppColorTheme, setDarkMode } from "./state.js?v=21.6";
+import { loadUserProfile, detachAllDataListeners, renderUserProfileBar, updateReadOnlyUI } from "./auth.js?v=21.6";
+import { render, updateBacCountdown, updateHomeStreak } from "./calendar.js?v=21.6";
+import { initBacArchiveTabs, switchTrimester } from "./grades.js?v=21.6";
 
 // Import modules to register window bindings
-import "./maps.js?v=21.0";
-import "./scanner.js?v=21.0";
-import "./ai-assistant.js?v=21.0";
-import "./jarvis-engine.js?v=21.0";
-import "./admin.js?v=21.0";
-import "./tutor-ai.js?v=21.0";
-import "./repartition.js?v=21.0";
-import { initNotificationsSystem } from "./notifications.js?v=21.0";
-import { initGoalsSystem } from "./repartition.js?v=21.0";
-
-// Initialisation par défaut du modèle officiel Google Gemini
-try {
-  const curM = localStorage.getItem("gemini_model_name");
-  const validModels = [
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-  ];
-  if (!curM || curM === "gemini-2.0-flash" || curM.startsWith("gemini-3.") || !validModels.includes(curM)) {
-    localStorage.setItem("gemini_model_name", "gemini-2.5-flash");
-  }
-} catch (e) {}
+import "./maps.js?v=21.6";
+import "./scanner.js?v=21.6";
+import "./ai-assistant.js?v=21.6";
+import "./jarvis-engine.js?v=21.6";
+import "./admin.js?v=21.6";
+import "./tutor-ai.js?v=21.6";
+import "./repartition.js?v=21.6";
+import { initNotificationsSystem } from "./notifications.js?v=21.6";
+import { initGoalsSystem } from "./repartition.js?v=21.6";
 
 // Gestion de l'état d'authentification Firebase
 onAuthStateChanged(auth, async (user) => {
@@ -103,7 +89,7 @@ onAuthStateChanged(auth, async (user) => {
     const hubLinkChild = document.getElementById("btnHubLinkChild");
     if (hubLinkChild) hubLinkChild.style.display = "none";
     if (btnAdmin) btnAdmin.style.display = "none";
-    if (btnJarvis) btnJarvis.style.display = "inline-flex";
+    if (btnJarvis) btnJarvis.style.display = "none";
     if (btnProf) btnProf.style.display = "none";
 
     updateReadOnlyUI();
@@ -116,8 +102,9 @@ function initApp() {
   // Enregistrement proactif du Service Worker PWA
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=21.3")
+      .register("./sw.js?v=21.6")
       .then((reg) => {
+        reg.update();
         console.log("PWA Service Worker actif:", reg.scope);
       })
       .catch((err) => {
