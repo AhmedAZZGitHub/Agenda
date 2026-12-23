@@ -13,8 +13,8 @@ import {
   escapeJs,
   showLoading,
   hideLoading,
-} from "./state.js?v=21.4";
-import { renderDetailSessionMap, initEditPickerMap } from "./maps.js?v=21.4";
+} from "./state.js?v=21.5";
+import { renderDetailSessionMap, initEditPickerMap } from "./maps.js?v=21.5";
 
 let activeDetailSessionId = null;
 let activeDetailSessionDate = null;
@@ -222,7 +222,7 @@ export function renderPc() {
     let headerColor = isToday ? "#fff" : (isPast ? "var(--muted)" : "var(--text)");
     let headerOpacity = isPast ? "opacity: 0.7;" : "";
 
-    pHead.innerHTML += `<div style="background:${headerBg};color:${headerColor};${headerOpacity}border-radius:10px;padding:6px;text-align:center;font-weight:700;font-size:12px;cursor:pointer;transition:all 0.2s ease;" onclick="window.curDayIdx=${i};window.render();">${state.days[i]}${isToday ? ' <span style="font-size:9px;background:rgba(255,255,255,0.25);padding:1px 4px;border-radius:99px;font-weight:900;">Auj.</span>' : ''}<br><span style="font-size:10px;opacity:0.85;">${d.getDate()} ${state.months[d.getMonth()]}</span></div>`;
+    pHead.innerHTML += `<div style="background:${headerBg};color:${headerColor};${headerOpacity}border-radius:10px;padding:6px;text-align:center;font-weight:700;font-size:12px;cursor:pointer;transition:all 0.2s ease;" onclick="window.selectDay(${i})">${state.days[i]}${isToday ? ' <span style="font-size:9px;background:rgba(255,255,255,0.25);padding:1px 4px;border-radius:99px;font-weight:900;">Auj.</span>' : ''}<br><span style="font-size:10px;opacity:0.85;">${d.getDate()} ${state.months[d.getMonth()]}</span></div>`;
   }
 
   const tCol = document.getElementById("timeCol");
@@ -331,7 +331,7 @@ export function renderMob() {
     const isPast = dayDate < todayDate;
 
     sc.innerHTML += `
-      <div class="mob-chip ${i === state.curDayIdx ? "active" : ""} ${isPast ? "chip-past" : ""}" onclick="window.curDayIdx=${i};window.render();">
+      <div class="mob-chip ${i === state.curDayIdx ? "active" : ""} ${isPast ? "chip-past" : ""}" onclick="window.selectDay(${i})">
         <div style="font-size:12px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:3px;">
           ${state.days[i].substring(0, 3)} ${isToday ? '<span style="font-size:8px;">🔵</span>' : ""}
         </div>
@@ -414,6 +414,12 @@ export function shift(d) {
       state.curDayIdx = newDay;
     }
   }
+  render();
+}
+
+/** Choix d'un jour (en-tête de la semaine ou pastilles du téléphone). */
+export function selectDay(index) {
+  state.curDayIdx = index;
   render();
 }
 
@@ -1095,7 +1101,8 @@ export function renderStatsData() {
   const subjectsMap = {};
   let totalMinutes = 0;
 
-  state.db.forEach((ev) => {
+  // Seulement les séances qui ont lieu dans la semaine affichée (ni annulées, ni terminées, ni d'une autre semaine)
+  state.db.filter((ev) => shouldShowSession(ev, ev.day, state.currentMonday)).forEach((ev) => {
     const isHome = ev.type && ev.type.toLowerCase().includes("maison");
     const isOnline = ev.type && ev.type.toLowerCase().includes("ligne");
 
@@ -1442,6 +1449,7 @@ window.setLayout = setLayout;
 window.render = render;
 window.shift = shift;
 window.goToToday = goToToday;
+window.selectDay = selectDay;
 window.clearAllData = clearAllData;
 window.clearLyceeData = clearLyceeData;
 window.saveEvent = saveEvent;

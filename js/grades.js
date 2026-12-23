@@ -2,13 +2,13 @@
 // Gestion du Carnet Trimestriel, Calcul des Moyennes et Annales du Bac (2000 -> 2026)
 
 import { database, ref, set } from "./firebase-config.js";
-import { state, getStudentPath, getSubjectMeta, escapeHtml, safeUrl } from "./state.js?v=21.4";
+import { state, getStudentPath, getSubjectMeta, getSectionCoef, escapeHtml, safeUrl } from "./state.js?v=21.5";
 
 export const bacSubjectsList = [
   { id: "math", manifestKey: "math", name: "Mathématiques", coef: 4 },
   { id: "phys", manifestKey: "phys", name: "Sciences Physiques", coef: 4 },
-  { id: "svt", manifestKey: "svt", name: "Sciences SVT", coef: 4 },
-  { id: "info", manifestKey: "info", name: "Informatique (TIC/Algo)", coef: 3 },
+  { id: "svt", manifestKey: "svt", name: "Sciences SVT", get coef() { return getSectionCoef("svt"); } },
+  { id: "info", manifestKey: "info", name: "Informatique (TIC/Algo)", get coef() { return getSectionCoef("info"); } },
   { id: "philo", manifestKey: "philo", name: "Philosophie", coef: 1 },
   { id: "arabe", manifestKey: "arab", name: "Arabe", coef: 1 },
   { id: "francais", manifestKey: "franc", name: "Français", coef: 1 },

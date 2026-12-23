@@ -1,35 +1,18 @@
 // js/ai-assistant.js
 // Assistant Vocal Multilingue Continu (Tounsi / Arabe / Français), Gemini Pro & Vision Scanner
 
-import { database, ref, set } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, escapeHtml } from "./state.js?v=21.4";
-import { getSessionDateKey, render } from "./calendar.js?v=21.4";
-import { executeJarvisCommand, toggleJarvisSpeechMute, isJarvisMuted, speakJarvisVoice } from "./jarvis-engine.js?v=21.4";
-import { handleImageUpload } from "./scanner.js?v=21.4";
+import { state, escapeHtml } from "./state.js?v=21.5";
+import { askGemini, getAiApiKey, getAiModelName, DEFAULT_GEMINI_MODEL, GEMINI_MODELS } from "./gemini.js?v=21.5";
+import { executeJarvisCommand } from "./jarvis-engine.js?v=21.5";
+import { handleImageUpload } from "./scanner.js?v=21.5";
 
 let selectedAiSpeechLang = "ar-TN";
 let aiSpeechRecognition = null;
 let isAiSpeechRecording = false;
 let accumulatedTranscript = "";
 
-export const DEFAULT_AI_KEY = "";
-
-export function getAiApiKey() {
-  const saved = localStorage.getItem("gemini_api_key");
-  if (saved && saved.trim()) return saved.trim();
-  return "";
-}
-
-export function getAiModelName() {
-  const saved = localStorage.getItem("gemini_model_name");
-  if (saved && saved.trim() && saved !== "gemini-2.0-flash") {
-    return saved.trim();
-  }
-  return "gemini-2.5-flash"; // Modèle Google Gemini officiel actif
-}
-
 export function openAiSettingsModal() {
-  const currentKey = localStorage.getItem("gemini_api_key") || DEFAULT_AI_KEY;
+  const currentKey = getAiApiKey();
   const currentModel = getAiModelName();
 
   const keyInput = document.getElementById("aiApiKeyInput");
@@ -39,13 +22,7 @@ export function openAiSettingsModal() {
   const customBox = document.getElementById("customModelBox");
   const customInput = document.getElementById("aiCustomModelInput");
 
-  const standardModels = [
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-  ];
-  if (standardModels.includes(currentModel)) {
+  if (GEMINI_MODELS.includes(currentModel)) {
     if (modelSelect) modelSelect.value = currentModel;
     if (customBox) customBox.style.display = "none";
   } else {
@@ -75,7 +52,7 @@ export function handleSaveAiSettings(e) {
 
   if (modelVal === "custom") {
     const customName = document.getElementById("aiCustomModelInput")?.value.trim();
-    finalModel = customName || "gemini-2.5-flash";
+    finalModel = customName || DEFAULT_GEMINI_MODEL;
   }
 
   localStorage.setItem("gemini_api_key", key);
@@ -101,7 +78,7 @@ export async function testAiModelConnection() {
   const modelVal = document.getElementById("aiModelSelect")?.value;
   let modelToTest = modelVal;
   if (modelVal === "custom") {
-    modelToTest = document.getElementById("aiCustomModelInput")?.value.trim() || "gemini-2.5-flash";
+    modelToTest = document.getElementById("aiCustomModelInput")?.value.trim() || DEFAULT_GEMINI_MODEL;
   }
 
   fb.style.display = "block";
@@ -110,29 +87,20 @@ export async function testAiModelConnection() {
   fb.innerHTML = `⏳ Test de connexion avec le modèle <b>${escapeHtml(modelToTest)}</b>...`;
 
   try {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelToTest}:generateContent?key=${key}`;
-    const res = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: "Reponds seulement 'OK' si tu es operationnel." }] }],
-      }),
+    await askGemini({
+      apiKey: key,
+      model: modelToTest,
+      fallback: false,
+      timeoutMs: 30000,
+      contents: [{ role: "user", parts: [{ text: "Réponds seulement OK." }] }],
     });
-
-    if (res.ok) {
-      fb.style.background = "#ecfdf5";
-      fb.style.color = "#047857";
-      fb.innerHTML = `✅ <b>Connexion réussie !</b> Le modèle <code>${escapeHtml(modelToTest)}</code> fonctionne parfaitement.`;
-    } else {
-      const errData = await res.json().catch(() => ({}));
-      fb.style.background = "#fff1f2";
-      fb.style.color = "#be123c";
-      fb.innerHTML = `❌ <b>Erreur (${res.status})</b> : ${escapeHtml(errData.error?.message || "Le modèle n'a pas répondu ou le nom n'est pas supporté.")}`;
-    }
+    fb.style.background = "#ecfdf5";
+    fb.style.color = "#047857";
+    fb.innerHTML = `✅ <b>Connexion réussie !</b> Le modèle <code>${escapeHtml(modelToTest)}</code> répond.`;
   } catch (err) {
     fb.style.background = "#fff1f2";
     fb.style.color = "#be123c";
-    fb.innerHTML = `❌ <b>Erreur réseau</b> : ${escapeHtml(err.message)}`;
+    fb.innerHTML = `❌ ${escapeHtml(err.message)}`;
   }
 }
 
@@ -468,247 +436,6 @@ export async function executeAiCommand() {
 
   // Orchestration par le moteur JARVIS Suprême (Function Calling, Emploi du temps, Devoirs, Tuteur, Admin)
   await executeJarvisCommand(text);
-}
-
-export async function callGeminiTunisianParser(userText, apiKey) {
-  const primaryModel = getAiModelName();
-  const fallbackModels = [
-    primaryModel,
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-1.5-flash",
-    "gemini-1.5-pro",
-  ].filter((m, i, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === i);
-
-  const now = new Date();
-  const currentDayName = ["Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi"][now.getDay()];
-  const todayIso = now.toISOString().split("T")[0];
-
-  const systemPrompt = `Tu es une Intelligence Artificielle puissante et naturelle conçue pour comprendre n'importe quelle demande d'un élève ou parent du Baccalauréat tunisien (toutes sections).
-Tu comprends TOUTES les expressions, formulations spontanées, le langage parlé, les phrases libres, le dialecte tunisien (Derja en lettres arabes ou arabizi : 3=ع, 7=ح, 9=ق, 5=خ, 2=ء), le français et l'arabe classique.
-
-L'utilisateur ne doit être lié à AUCUNE formule ou syntaxe précise. Tu dois faire preuve d'intelligence contextuelle pour comprendre ce qu'il désire et déduire au mieux :
-- La Matière concernée (par exemple Mathématiques, Physique, SVT, Informatique, Philo, Arabe, Français, Anglais, Économie-Gestion, Histoire-Géo, etc.). Si non précisée, choisis la plus logique ou "Mathématiques".
-- Le Jour et la Date : déduis si c'est pour aujourd'hui, demain (ghodwa), un jour spécifique de la semaine ou une date.
-- L'Horaire : si l'heure est mentionnée, extrais début et fin (ex: 10h-12h). Si l'heure n'est pas spécifiée, propose automatiquement un créneau adapté (ex: 14h-16h l'après-midi ou 10h-12h le matin).
-- Le Type / Lieu : cours particulier, au lycée, à la maison ou en ligne.
-- Le Travail à faire / Devoirs / Exercices : extrais n'importe quelle consigne ou devoir mentionné (ex: exercices de conjugaison, série d'analyse, révision chapitre, etc.).
-
-Aujourd'hui nous sommes ${currentDayName} ${todayIso}.
-
-Réponds STRICTEMENT avec un JSON valide :
-{
-  "action": "add_session" ou "add_exam",
-  "subject": "Mathématiques" | "Sciences Physiques" | "Sciences SVT" | "Informatique" | "Philosophie" | "Arabe" | "Français" | "Anglais" | "Économie & Gestion" | "Histoire-Géo" | "Sport" | "Option",
-  "dayIndex": nombre de 0 (Lundi) à 6 (Dimanche),
-  "dateStr": "YYYY-MM-DD" (date calculée),
-  "startHour": nombre de 0 à 23,
-  "startMinute": nombre de 0 à 59,
-  "endHour": nombre de 0 à 23,
-  "endMinute": nombre de 0 à 59,
-  "type": "À la maison" | "Lycée" | "Particulier" | "En ligne",
-  "location": { "address": "Nom du lieu ou ville", "lat": 36.8065, "lng": 10.1815 },
-  "todo": "Texte clair du travail à faire / exercices / devoirs mentionnés, ou null",
-  "freq": "Chaque semaine" ou "Ce jour seulement",
-  "examType": "Devoir de Contrôle (DC)" ou "Devoir de Synthèse (DS)" ou "Examen Blanc",
-  "replyMessage": "Message de confirmation amical, naturel et encourageant récapitulant la séance enregistrée"
-}`;
-
-  let lastError = null;
-  for (const model of fallbackModels) {
-    const endpoints = ["v1beta", "v1"];
-    for (const apiVer of endpoints) {
-      try {
-        const url = `https://generativelanguage.googleapis.com/${apiVer}/models/${model}:generateContent?key=${apiKey}`;
-        const res = await fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [{ parts: [{ text: `${systemPrompt}\n\nMessage de l'utilisateur : "${userText}"` }] }],
-            generationConfig: {
-              temperature: 0.2,
-            },
-          }),
-        });
-
-        if (res.ok) {
-          const data = await res.json();
-          const rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-          const cleanJson = rawText.replace(/```json/g, "").replace(/```/g, "").trim();
-          localStorage.setItem("gemini_model_name", model);
-          return JSON.parse(cleanJson);
-        } else {
-          const errData = await res.json().catch(() => ({}));
-          lastError = errData.error?.message || `HTTP ${res.status}`;
-        }
-      } catch (fErr) {
-        lastError = fErr.message;
-      }
-    }
-  }
-
-  throw new Error("Gemini API Error: " + (lastError || "Tous les modèles ont échoué"));
-}
-
-export function parseTunisianNaturalLanguageLocally(rawText) {
-  const text = rawText.toLowerCase();
-
-  let subject = "Mathématiques";
-  if (/math|mathematique|رياضيات|مات|alg|geometrie|analyse/i.test(text)) subject = "Mathématiques";
-  else if (/phys|physique|chimie|فيزياء|فيزيك|chim/i.test(text)) subject = "Sciences Physiques";
-  else if (/svt|science|3ouloum|علوم|nature|bio|genetique/i.test(text)) subject = "Sciences SVT";
-  else if (/info|informatique|tic|algo|python|sql|انفورماتيك|اعلامية/i.test(text)) subject = "Informatique";
-  else if (/philo|philosophie|falsafa|فلسفة/i.test(text)) subject = "Philosophie";
-  else if (/arabe|3arbi|3arabia|عربية|نصوص|ادب/i.test(text)) subject = "Arabe";
-  else if (/franc|french|فرنسية|conjug|gramm/i.test(text)) subject = "Français";
-  else if (/angl|english|انقليزية/i.test(text)) subject = "Anglais";
-  else if (/eco|gestion|compta|اقتصاد|تصرف/i.test(text)) subject = "Économie & Gestion";
-  else if (/histoire|geo|hg|تاريخ|جغرافيا/i.test(text)) subject = "Histoire-Géo";
-  else if (/espagnol|italien|allemand|option|اسبانية/i.test(text)) subject = "Option";
-  else if (/sport|eps|رياضة/i.test(text)) subject = "Sport";
-
-  if (!subject) return null;
-
-  const now = new Date();
-  let todayIdx = (now.getDay() + 6) % 7;
-  let dayIndex = todayIdx;
-  let dayOffset = 0;
-
-  if (/ghodwa|demain|غدا|غدوة/i.test(text)) {
-    dayIndex = (todayIdx + 1) % 7;
-    dayOffset = 1;
-  } else if (/ba3d ghodwa|apres demain|après-demain|بعد غد/i.test(text)) {
-    dayIndex = (todayIdx + 2) % 7;
-    dayOffset = 2;
-  } else if (/lundi|ethnin|ithnin|الاثنين/i.test(text)) {
-    dayIndex = 0;
-    dayOffset = (7 + 0 - todayIdx) % 7;
-  } else if (/mardi|thletha|tleta|الثلاثاء/i.test(text)) {
-    dayIndex = 1;
-    dayOffset = (7 + 1 - todayIdx) % 7;
-  } else if (/mercredi|arba3a|lerba3|الأربعاء|الاربعاء/i.test(text)) {
-    dayIndex = 2;
-    dayOffset = (7 + 2 - todayIdx) % 7;
-  } else if (/jeudi|khmis|elkhmis|الخميس/i.test(text)) {
-    dayIndex = 3;
-    dayOffset = (7 + 3 - todayIdx) % 7;
-  } else if (/vendredi|jem3a|jom3a|الجمعة/i.test(text)) {
-    dayIndex = 4;
-    dayOffset = (7 + 4 - todayIdx) % 7;
-  } else if (/samedi|sebt|essebt|السبت/i.test(text)) {
-    dayIndex = 5;
-    dayOffset = (7 + 5 - todayIdx) % 7;
-  } else if (/dimanche|a7ad|elahad|الأحد|الاحد/i.test(text)) {
-    dayIndex = 6;
-    dayOffset = (7 + 6 - todayIdx) % 7;
-  }
-
-  const targetDateObj = new Date(now.getTime() + dayOffset * 86400000);
-  const targetDateStr = `${targetDateObj.getFullYear()}-${String(targetDateObj.getMonth() + 1).padStart(2, "0")}-${String(targetDateObj.getDate()).padStart(2, "0")}`;
-
-  let startHour = 14;
-  let startMinute = 0;
-  let endHour = 16;
-  let endMinute = 0;
-
-  // Détection des horaires "de Xh à Yh" ou "m3a Xh"
-  const matchRange = text.match(/(?:de|men|من)\s*(\d{1,2})(?:h|:|\s*heures?)(\d{2})?\s*(?:a|à|hatta|ila|حتى|إلى)\s*(\d{1,2})(?:h|:|\s*heures?)(\d{2})?/i);
-  if (matchRange) {
-    startHour = parseInt(matchRange[1]);
-    if (matchRange[2]) startMinute = parseInt(matchRange[2]);
-    endHour = parseInt(matchRange[3]);
-    if (matchRange[4]) endMinute = parseInt(matchRange[4]);
-    if (startHour < 7) startHour += 12;
-    if (endHour < startHour && endHour < 12) endHour += 12;
-  } else {
-    const matchTime = text.match(/(?:m3a|a|à|fi|ساعة|مع)?\s*(\d{1,2})(?:h|:|\s*heures?)(\d{2})?/i);
-    if (matchTime) {
-      startHour = parseInt(matchTime[1]);
-      if (matchTime[2]) startMinute = parseInt(matchTime[2]);
-      if (startHour < 8 && !/sbe7|matin/i.test(text)) startHour += 12;
-      endHour = Math.min(24, startHour + 2);
-    } else {
-      if (/se3tin|zousta3ech/i.test(text)) startHour = 14;
-      else if (/tlatha|tletata3ech/i.test(text)) startHour = 15;
-      else if (/arba3ata3ech/i.test(text)) startHour = 16;
-      else if (/3achiya|après-midi/i.test(text)) startHour = 15;
-      else if (/lil|soir/i.test(text)) startHour = 20;
-      else if (/sbe7|matin/i.test(text)) startHour = 9;
-      endHour = Math.min(24, startHour + 2);
-    }
-  }
-
-  const isExam = /devoir|examen|ds|dc|test|امتحان|فرض/i.test(text);
-
-  const isPart = /particulier|etude|étude|dar el prof|chez prof|fi darou|برتيكولي|دروس خصوصية/i.test(text);
-  let sessionType = "À la maison";
-  let sessionLoc = null;
-
-  if (isPart) {
-    sessionType = "Particulier";
-    let addr = "Cours Particulier";
-    let lat = 36.8065,
-      lng = 10.1815;
-    if (/nasser|ennasr/i.test(text)) {
-      addr = "Ennasr, Ariana";
-      lat = 36.845;
-      lng = 10.165;
-    } else if (/ariana/i.test(text)) {
-      addr = "Ariana Centre";
-      lat = 36.8665;
-      lng = 10.1956;
-    } else if (/menzah/i.test(text)) {
-      addr = "El Menzah, Tunis";
-      lat = 36.838;
-      lng = 10.175;
-    } else if (/sousse/i.test(text)) {
-      addr = "Sousse Ville";
-      lat = 35.8256;
-      lng = 10.6369;
-    } else if (/sfax/i.test(text)) {
-      addr = "Sfax Centre";
-      lat = 34.7406;
-      lng = 10.7603;
-    } else if (/bizerte/i.test(text)) {
-      addr = "Bizerte";
-      lat = 37.2744;
-      lng = 9.8739;
-    } else if (/dar el prof|chez prof/i.test(text)) {
-      addr = "Chez le Professeur";
-    }
-    sessionLoc = { address: addr, lat, lng };
-  } else if (/lycee|lycée|ecole|معهد/i.test(text)) {
-    sessionType = "Lycée";
-  } else if (/ligne|zoom|meet|teams|اونلاين/i.test(text)) {
-    sessionType = "En ligne";
-  } else if (/dar|maison|دار/i.test(text)) {
-    sessionType = "À la maison";
-  }
-
-  // Extraction du travail à faire / devoirs / exercices
-  let extractedTodo = null;
-  const todoMatch = rawText.match(/(?:travail(?:\s+à|\s+a)?\s+faire|exercices?|exos?|s[eé]rie|khedma|w\s+el\s+khedma|wal\s+khedma|w\s+khedma|الخدمة|والخدمة|تمارين|واجب|r[eé]vision|projet|chapitre|tp|td)\s*[:=\s\-]+([^.]+)/i);
-  if (todoMatch && todoMatch[1]) {
-    extractedTodo = todoMatch[1].trim();
-  }
-
-  return {
-    action: isExam ? "add_exam" : "add_session",
-    subject: subject,
-    dayIndex: dayIndex,
-    dateStr: targetDateStr,
-    startHour: startHour,
-    startMinute: startMinute,
-    endHour: endHour,
-    endMinute: endMinute,
-    type: sessionType,
-    location: sessionLoc,
-    todo: extractedTodo,
-    freq: dayOffset > 0 ? "Ce jour seulement" : "Chaque semaine",
-    replyMessage: isPart
-      ? "فهمتك بالباهي ! تم تسجيل حصة الدرس الخصوصي مع تحديد الموقع على الخريطة والواجبات المطلوبة بنجاح."
-      : "فهمتك بالباهي ! تم تسجيل الحصة والعمل المطلوب في جدول أوقاتك بنجاح.",
-  };
 }
 
 // Global Window Bindings

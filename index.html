@@ -24,7 +24,7 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@700;800;900&display=swap"
     rel="stylesheet" />
-  <script src="bac_manifest.js?v=21.4"></script>
+  <script src="bac_manifest.js?v=21.5"></script>
   <!-- LIBRAIRIE CARTOGRAPHIQUE INTERACTIVE LEAFLET -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -73,7 +73,8 @@
       var toast = document.createElement("div");
       toast.style.cssText = "pointer-events:auto;background:var(--card,#ffffff);color:var(--text,#0f172a);border:1.5px solid var(--primary,#0284c7);border-radius:14px;padding:12px 16px;box-shadow:0 10px 28px rgba(0,0,0,0.22);display:flex;gap:10px;align-items:center;justify-content:space-between;animation:toastSlideIn 0.3s cubic-bezier(0.16,1,0.3,1);backdrop-filter:blur(10px);font-size:13px;font-weight:700;line-height:1.4;";
 
-      var formattedMsg = String(msg).replace(/\n/g, "<br>");
+      // Le message peut contenir un nom saisi par un utilisateur : jamais de HTML brut
+      var formattedMsg = String(msg).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
       toast.innerHTML = '<div style="display:flex;align-items:center;gap:8px;flex:1;"><span style="font-size:18px;">✨</span><div>' + formattedMsg + '</div></div><button style="background:none;border:none;font-size:16px;cursor:pointer;color:var(--muted);padding:0 4px;font-weight:800;" onclick="this.parentElement.remove()">✕</button>';
 
       container.appendChild(toast);
@@ -167,7 +168,7 @@
       if (viewImport) viewImport.style.display = tab === "import" ? "flex" : "none";
     };
   </script>
-  <link rel="stylesheet" href="css/styles.css?v=21.4" />
+  <link rel="stylesheet" href="css/styles.css?v=21.5" />
 </head>
 
 <body class="dark-mode">
@@ -2182,17 +2183,16 @@
             🤖 Modèle Google Gemini :
           </label>
           <select id="aiModelSelect" class="input" style="width: 100%" onchange="window.onAiModelChange(this.value)">
-            <option value="gemini-2.5-flash">⚡ Gemini 2.5 Flash (Ultra Rapide & Vision - Recommandé)</option>
-            <option value="gemini-2.5-pro">🧠 Gemini 2.5 Pro (Raisonnement Complexe)</option>
-            <option value="gemini-1.5-flash">📌 Gemini 1.5 Flash (Léger & Économique)</option>
-            <option value="gemini-1.5-pro">🔬 Gemini 1.5 Pro (Analyse Approfondie)</option>
-            <option value="custom">⚙️ Autre modèle personnalisé...</option>
+            <option value="gemini-3.8-flash">⚡ Gemini 3.8 Flash (Recommandé)</option>
+              <option value="gemini-3.6-flash">🧠 Gemini 3.6 Flash</option>
+              <option value="gemini-3.5-flash-lite">📌 Gemini 3.5 Flash-Lite (Rapide & Léger)</option>
+              <option value="custom">⚙️ Autre modèle personnalisé...</option>
           </select>
         </div>
 
         <div id="customModelBox" style="display: none; flex-direction: column; gap: 4px;">
           <label style="font-size: 11px; font-weight: 700; color: var(--muted);">Nom du modèle :</label>
-          <input type="text" id="aiCustomModelInput" class="input" style="width: 100%" placeholder="gemini-2.5-flash" />
+          <input type="text" id="aiCustomModelInput" class="input" style="width: 100%" placeholder="gemini-3.8-flash" />
         </div>
 
         <div id="aiTestFeedback" style="display: none; padding: 10px; border-radius: 10px; font-size: 12px; font-weight: 700;"></div>
@@ -2434,7 +2434,7 @@
           <div>
             <div style="font-weight: 800; font-size: 15px; display: flex; align-items: center; gap: 8px;">
               <span>Tuteur Bac IA</span>
-              <span style="font-size: 10.5px; font-weight: 800; background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(168,85,247,0.15)); color: #6366f1; border: 1px solid rgba(99,102,241,0.3); padding: 3px 9px; border-radius: 99px;" id="tutorModelBadge">✨ Gemini 2.5 Flash</span>
+              <span style="font-size: 10.5px; font-weight: 800; background: linear-gradient(135deg, rgba(99,102,241,0.15), rgba(168,85,247,0.15)); color: #6366f1; border: 1px solid rgba(99,102,241,0.3); padding: 3px 9px; border-radius: 99px;" id="tutorModelBadge">✨ Gemini</span>
             </div>
             <div style="font-size: 11px; color: var(--muted);">Spécialisé exclusivement dans le programme du Baccalauréat</div>
           </div>
@@ -2510,7 +2510,7 @@
 
 
   <!-- SCRIPT APPLICATION -->
-  <script type="module" src="js/app.js?v=21.4"></script>
+  <script type="module" src="js/app.js?v=21.5"></script>
 </body>
 
 </html>

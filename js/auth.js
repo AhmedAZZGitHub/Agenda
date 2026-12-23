@@ -16,10 +16,10 @@ import {
   update,
   onValue,
 } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.4";
-import { loadAdminKPIs, listenToAnnouncements } from "./admin.js?v=21.4";
-import { render } from "./calendar.js?v=21.4";
-import { switchTrimester, selectBacSubject } from "./grades.js?v=21.4";
+import { state, getStudentPath, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.5";
+import { loadAdminKPIs, listenToAnnouncements } from "./admin.js?v=21.5";
+import { render } from "./calendar.js?v=21.5";
+import { switchTrimester, selectBacSubject } from "./grades.js?v=21.5";
 
 export const MASTER_ADMIN_EMAILS = [
   "ahmedazzouzi72@gmail.com",
@@ -350,7 +350,7 @@ export function renderUserProfileBar() {
   if (btnAdminNav) btnAdminNav.style.display = isAdmin ? "inline-flex" : "none";
 
   const btnJarvisNav = document.getElementById("btnJarvisAdmin");
-  if (btnJarvisNav) btnJarvisNav.style.display = "inline-flex";
+  if (btnJarvisNav) btnJarvisNav.style.display = isAdmin ? "inline-flex" : "none";
 
   const hubAdminCard = document.getElementById("btnHubAdminConsole");
   if (hubAdminCard) hubAdminCard.style.display = isAdmin ? "flex" : "none";
@@ -589,7 +589,8 @@ export function updateReadOnlyUI() {
   if (btnReset) btnReset.style.display = isParent ? "none" : (isConsultation ? "inline-flex" : "none");
   if (btnAddChild) btnAddChild.style.display = isParent ? "inline-flex" : "none";
 
-  document.querySelectorAll(".student-action-btn").forEach((btn) => {
+  // Le bouton « Nouvel objectif » suit la même règle que les autres actions de l'élève
+  document.querySelectorAll(".student-action-btn, .btn-add-goal-highlight").forEach((btn) => {
     btn.style.display = isConsultation ? "none" : "";
   });
 }
@@ -881,6 +882,7 @@ window.selectRole = selectRole;
 window.handleLogin = handleLogin;
 window.handleRegister = handleRegister;
 window.handleLogout = handleLogout;
+window.logout = handleLogout; // bouton « Déconnexion » du profil
 window.openUserProfileModal = openUserProfileModal;
 window.copyMyUid = copyMyUid;
 window.copyMyParentCode = copyMyParentCode;

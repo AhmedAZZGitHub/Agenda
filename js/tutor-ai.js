@@ -1,11 +1,14 @@
 // js/tutor-ai.js
 // Tuteur IA Éducatif Gemini Pro (Baccalauréat Tunisien) & Correction d'Exercices par Photo
 
-import { getAiModelName, getAiApiKey, cleanDuplicateWords, mergeTranscripts, VoiceTranscriber } from "./ai-assistant.js?v=21.4";
-import { state, showLoading, hideLoading, escapeHtml } from "./state.js?v=21.4";
-import { ARABIC_METHODOLOGY_KNOWLEDGE } from "./arabic-knowledge.js?v=21.4";
+import { VoiceTranscriber } from "./ai-assistant.js?v=21.5";
+import { askGemini, formatAiText, getAiApiKey, getAiModelName, loadKatex, prepareImage } from "./gemini.js?v=21.5";
+import { state, showLoading, hideLoading, escapeHtml } from "./state.js?v=21.5";
+import { ARABIC_METHODOLOGY_KNOWLEDGE } from "./arabic-knowledge.js?v=21.5";
 
 let tutorChatHistory = [];
+let tutorChatOwner = null; // la conversation appartient au compte connecté
+let isTutorAnswering = false;
 let tutorAttachedImageBase64 = null;
 let tutorAttachedImageMime = "image/jpeg";
 let isTutorListening = false;
@@ -45,33 +48,8 @@ RÈGLES STRICTES ET NON NÉGOCIABLES :
    - Sois encourageant, clair, pédagogique et structuré (titres en gras, puces, étapes numérotées, tableaux comparatifs).
    - Tu comprends parfaitement le français, l'arabe littéraire et le dialecte tunisien (Derja / Arabizi). Pour les questions d'arabe, réponds en arabe littéraire soigné et structuré selon les standards du Bac tunisien.`;
 
-export function getTutorModelName() {
-  const saved = localStorage.getItem("gemini_model_name");
-  if (saved && saved.trim() && saved !== "gemini-2.0-flash") return saved.trim();
-  return "gemini-2.5-flash"; // Modèle Google Gemini 2.5 Flash par défaut
-}
-
 export async function promptSetAiApiKey() {
-  if (window.openAiSettingsModal) {
-    window.openAiSettingsModal();
-    return;
-  }
-  const currentKey = localStorage.getItem("gemini_api_key") || "";
-  const key = prompt(
-    "🔑 Clé API Google Gemini (AI Studio) :\n\nPour connecter directement l'Intelligence Artificielle en direct, collez votre clé API Google (obtenue gratuitement sur https://aistudio.google.com/app/apikey) :",
-    currentKey
-  );
-  if (key === null) return;
-
-  const trimmed = key.trim();
-  if (!trimmed) {
-    localStorage.removeItem("gemini_api_key");
-    alert("ℹ️ Clé réinitialisée.");
-    return;
-  }
-  localStorage.setItem("gemini_api_key", trimmed);
-  alert("🎉 Clé Google Gemini enregistrée avec succès !");
-  renderTutorWelcomeMessage();
+  window.openAiSettingsModal();
 }
 
 export function openTutorChat() {
@@ -85,12 +63,16 @@ export function openTutorChat() {
 
   const modelBadge = document.getElementById("tutorModelBadge");
   if (modelBadge) {
-    modelBadge.innerText = `✨ ${getTutorModelName()}`;
+    modelBadge.innerText = `✨ ${getAiModelName()}`;
   }
 
-  // Nettoyage automatique des anciens messages d'erreur résiduels
+  loadKatex();
+
+  // Nouvelle conversation à la première ouverture ou si un autre compte s'est connecté
+  const owner = state.currentUser?.uid || null;
   const msgContainer = document.getElementById("tutorChatMessages");
-  if (msgContainer && (msgContainer.innerHTML.includes("404") || msgContainer.innerHTML.includes("gemini-3.1") || msgContainer.innerHTML.includes("gemini-3.6") || tutorChatHistory.length === 0)) {
+  if (msgContainer && (tutorChatOwner !== owner || !msgContainer.childElementCount)) {
+    tutorChatOwner = owner;
     tutorChatHistory = [];
     msgContainer.innerHTML = "";
     renderTutorWelcomeMessage();
@@ -100,11 +82,7 @@ export function openTutorChat() {
 }
 
 export function closeTutorChat() {
-  if (isTutorListening && tutorSpeechRecognition) {
-    try {
-      tutorSpeechRecognition.stop();
-    } catch (e) {}
-  }
+  if (isTutorListening && tutorVoiceTranscriber) tutorVoiceTranscriber.stop();
   isTutorListening = false;
   const modal = document.getElementById("tutorChatModal");
   if (modal) modal.style.display = "none";
@@ -166,28 +144,27 @@ export function scrollTutorToBottom() {
   }
 }
 
-export function handleTutorPhotoSelect(event) {
+export async function handleTutorPhotoSelect(event) {
   const file = event.target.files?.[0];
   if (!file) return;
 
-  const reader = new FileReader();
-  reader.onload = function (e) {
-    const dataUrl = e.target.result;
-    tutorAttachedImageMime = file.type || "image/jpeg";
-    tutorAttachedImageBase64 = dataUrl.split(",")[1];
+  try {
+    const image = await prepareImage(file);
+    tutorAttachedImageMime = image.mimeType;
+    tutorAttachedImageBase64 = image.data;
+  } catch (e) {
+    return alert(e.message);
+  }
 
-    const previewTag = document.getElementById("tutorPhotoPreviewTag");
-    const previewName = document.getElementById("tutorPhotoPreviewName");
+  const previewTag = document.getElementById("tutorPhotoPreviewTag");
+  const previewName = document.getElementById("tutorPhotoPreviewName");
+  if (previewName) previewName.innerText = file.name.length > 20 ? file.name.substring(0, 20) + "..." : file.name;
+  if (previewTag) previewTag.style.display = "inline-flex";
 
-    if (previewName) previewName.innerText = file.name.length > 20 ? file.name.substring(0, 20) + "..." : file.name;
-    if (previewTag) previewTag.style.display = "inline-flex";
-
-    const textInp = document.getElementById("tutorTextInput");
-    if (textInp && !textInp.value.trim()) {
-      textInp.value = "Peux-tu corriger et m'expliquer cet exercice étape par étape ?";
-    }
-  };
-  reader.readAsDataURL(file);
+  const textInp = document.getElementById("tutorTextInput");
+  if (textInp && !textInp.value.trim()) {
+    textInp.value = "Peux-tu corriger et m'expliquer cet exercice étape par étape ?";
+  }
 }
 
 export function clearTutorAttachedPhoto() {
@@ -236,6 +213,8 @@ export async function sendTutorMessage() {
   const attachedMime = tutorAttachedImageMime;
 
   if (!userText && !attachedBase64) return;
+  if (isTutorAnswering) return; // une question à la fois
+  if (isTutorListening && tutorVoiceTranscriber) tutorVoiceTranscriber.stop();
 
   const apiKey = getAiApiKey();
 
@@ -256,110 +235,57 @@ export async function sendTutorMessage() {
   );
 
   let botReply = "";
+  let errorMessage = "";
+  isTutorAnswering = true;
 
   try {
-    const preferredModel = getTutorModelName();
-    const candidateModels = [
-      preferredModel,
-      "gemini-2.5-flash",
-      "gemini-2.5-pro",
-      "gemini-1.5-flash",
-      "gemini-1.5-pro"
-    ].filter((m, i, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === i);
-    let apiSuccess = false;
-    let lastErrorStatus = null;
+    if (apiKey) {
+      const isArabicRelated = /[\u0600-\u06FF]|arabe|arabia|manhajya/i.test(userText);
+      let system = `${TUTOR_SYSTEM_INSTRUCTION}
 
-    const parts = [];
-
-    if (attachedBase64) {
-      parts.push({
-        inlineData: {
-          mimeType: attachedMime,
-          data: attachedBase64,
-        },
-      });
-    }
-
-    const isArabicRelated = /[\u0600-\u06FF]|arabe|arabia|manhajya|منهجية|حجاج|تفسير|تلخيص|شواهد|أطروحة|تنسيب|توسع|ابن خلدون|ابن الهيثم|الجاحظ|المعري|التوحيدي|لوبون|حضارات/i.test(userText);
-
-    let contextualInstruction = TUTOR_SYSTEM_INSTRUCTION;
-    if (isArabicRelated) {
-      contextualInstruction += `\n\n--- 📖 BASE DE CONNAISSANCES OFFICIELLE 'MANHAJYA ARABIA' DU BACCALAURÉAT TUNISIEN (À RESPECTER STRICTEMENT SANS AUCUNE SOURCE EXTERNE) ---\n${ARABIC_METHODOLOGY_KNOWLEDGE}\n`;
-    }
-
-    const fullPrompt = `${contextualInstruction}
-
-SECTION DE L'ÉLÈVE : ${state.currentUserProfile?.section || "Toutes sections"}
-
-HISTORIQUE RÉCENT :
-${tutorChatHistory.slice(-4).map((h) => `${h.role === "user" ? "Élève" : "Tuteur"}: ${h.text}`).join("\n")}
-
-MESSAGE / QUESTION DE L'ÉLÈVE :
-"${userText || "Voici l'image de mon exercice. Corrige-le et explique la méthode pas à pas."}"`;
-
-    parts.push({ text: fullPrompt });
-
-    for (const mName of candidateModels) {
-      const endpoints = ["v1beta", "v1"];
-      for (const apiVer of endpoints) {
-        try {
-          const url = `https://generativelanguage.googleapis.com/${apiVer}/models/${mName}:generateContent?key=${apiKey}`;
-          const res = await fetch(url, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ contents: [{ parts }] }),
-          });
-
-          if (res.ok) {
-            const data = await res.json();
-            botReply = data.candidates?.[0]?.content?.parts?.[0]?.text;
-            if (botReply) {
-              apiSuccess = true;
-              break;
-            }
-          } else {
-            lastErrorStatus = res.status;
-          }
-        } catch (err) {
-          console.warn(`Erreur lors de l'appel modèle ${mName} (${apiVer}):`, err);
-        }
+Section de l'élève : ${state.currentUserProfile?.section || "non précisée"}.
+Écris les formules en LaTeX, entre $...$ dans une phrase et $$...$$ sur une ligne à part. N'utilise pas de tableau.`;
+      if (isArabicRelated) {
+        system += `\n\n--- BASE DE CONNAISSANCES OFFICIELLE 'MANHAJYA ARABIA' DU BACCALAURÉAT TUNISIEN ---\n${ARABIC_METHODOLOGY_KNOWLEDGE}`;
       }
-      if (apiSuccess) break;
+
+      const parts = [];
+      if (attachedBase64) parts.push({ inlineData: { mimeType: attachedMime, data: attachedBase64 } });
+      parts.push({ text: userText || "Voici la photo de mon exercice. Corrige-le et explique la méthode pas à pas." });
+
+      const result = await askGemini({
+        system,
+        contents: [...tutorChatHistory.slice(-8).map((h) => ({ role: h.role, parts: [{ text: h.text }] })), { role: "user", parts }],
+      });
+      botReply = result.text;
     }
   } catch (e) {
-    console.warn("API Gemini non accessible:", e);
+    console.warn("Tuteur IA:", e);
+    errorMessage = e.message;
+  } finally {
+    isTutorAnswering = false;
   }
 
-  const loadingEl = document.getElementById(loadingMsgId);
-  if (loadingEl && loadingEl.parentElement) {
-    loadingEl.parentElement.parentElement.remove();
+  document.getElementById(loadingMsgId)?.closest(".tutor-msg")?.remove();
+
+  if (botReply) {
+    // Seuls les vrais échanges servent de contexte aux questions suivantes
+    tutorChatHistory.push({ role: "user", text: userText || "(photo d'un exercice)" }, { role: "model", text: botReply });
+  } else {
+    const intro = apiKey
+      ? `⚠️ **${errorMessage || "Le tuteur n'a pas pu répondre."}**`
+      : "🔑 **Pour des réponses à toutes vos questions**, ajoutez votre clé Google Gemini avec le bouton **Clé IA**, en haut à droite. Vous pouvez en créer une sur [Google AI Studio](https://aistudio.google.com/app/apikey).";
+    const card = attachedBase64 ? null : generateBuiltInPedagogicalResponse(userText, state.currentUserProfile?.section);
+    botReply = card ? `${intro}\n\n---\nEn attendant, voici une fiche de cours :\n\n${card}` : intro;
   }
 
-  if (!botReply) {
-    const hasCustomKey = Boolean(localStorage.getItem("gemini_api_key"));
-    if (!hasCustomKey) {
-      botReply = `⚠️ **Connexion à Google Gemini Pro requise pour les réponses libres en direct**
-
-Pour poser n'importe quelle question et recevoir les explications complètes générées en direct par **Google Gemini Pro** :
-1. Cliquez sur le bouton bleu **🔑 Clé IA** en haut à droite.
-2. Collez votre clé gratuite obtenue sur **[aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)**.
-
----
-` + generateBuiltInPedagogicalResponse(userText, attachedBase64, state.currentUserProfile?.section);
-    } else {
-      botReply = generateBuiltInPedagogicalResponse(userText, attachedBase64, state.currentUserProfile?.section);
-    }
-  }
-
-  tutorChatHistory.push({ role: "user", text: userText });
-  tutorChatHistory.push({ role: "model", text: botReply });
-
-  const formattedBotReply = formatMarkdownForChat(botReply);
-  appendTutorMessage("bot", formattedBotReply);
+  await loadKatex();
+  appendTutorMessage("bot", formatAiText(botReply));
 }
 
 // Moteur Pédagogique Spécialisé Baccalauréat (Réponses précises par notion)
-function generateBuiltInPedagogicalResponse(text, hasImage, section = "Toutes sections") {
+/** Fiches de cours incluses, utilisées sans clé ou quand Gemini ne répond pas. Renvoie null si aucune ne correspond. */
+function generateBuiltInPedagogicalResponse(text, section = "Toutes sections") {
   const query = (text || "").toLowerCase().trim();
 
   // 1. Salutations et Derja / Arabizi
@@ -652,16 +578,7 @@ ORDER BY moyenne DESC;
 3. **الخاتمة** : استنتاج ختامي يفتح أفقاً جديداً.`;
   }
 
-  // 10. Réponse d'accompagnement générale
-  return `### 🎓 Tuteur Bac IA
-
-Concernant votre question sur **"${text}"** :
-
-* Cette notion est au programme officiel du Baccalauréat.
-* Pour une démonstration complète, un calcul d'exercice ou une résolution pas-à-pas en direct :
-  👉 Cliquez sur **[🔑 Clé IA]** en haut à droite pour connecter votre clé gratuite Google Gemini !
-
-  Avez-vous une formule ou un énoncé précis sur cette notion ?`;
+  return null;
 }
 
 export function toggleTutorVoice() {
@@ -703,30 +620,7 @@ export function toggleTutorVoice() {
 }
 
 function formatUserMessageText(text) {
-  return text.replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
-}
-
-function formatMarkdownForChat(text) {
-  let html = text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
-
-  // Code blocks ```...```
-  html = html.replace(/```([a-zA-Z0-9_-]*)\n([\s\S]*?)```/g, function (match, lang, code) {
-    return `<pre><code>${code.trim()}</code></pre>`;
-  });
-
-  // Inline code `...`
-  html = html.replace(/`([^`]+)`/g, "<code>$1</code>");
-
-  // Bold **...**
-  html = html.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
-
-  // Italic *...*
-  html = html.replace(/\*([^*]+)\*/g, "<i>$1</i>");
-
-  // Newlines
-  html = html.replace(/\n/g, "<br>");
-
-  return html;
+  return escapeHtml(text).replace(/\n/g, "<br>");
 }
 
 // Global Window Bindings

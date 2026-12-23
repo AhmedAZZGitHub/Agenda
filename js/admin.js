@@ -2,7 +2,9 @@
 // Console d'Administration, Validation des Comptes et Annonces Globales
 
 import { database, auth, ref, get, set, update, remove, onValue, sendPasswordResetEmail } from "./firebase-config.js";
-import { state, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.4";
+import { state, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.5";
+
+const ROLE_LABELS = { student: "ÉLÈVE", parent: "PARENT", admin: "ADMIN" };
 
 export function switchAdminTab(tab) {
   const tabPending = document.getElementById("adminTabPending");
@@ -83,7 +85,7 @@ export function renderAdminPendingTable() {
         <div style="font-weight:800;">${escapeHtml(u.displayName || "Sans nom")}</div>
         <div style="font-size:11px; color:var(--muted);">${escapeHtml(u.email || "")}</div>
       </td>
-      <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(String(u.role || "student").toUpperCase())}</span></td>
+      <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(ROLE_LABELS[u.role || "student"] || u.role)}</span></td>
       <td>${escapeHtml(u.section || "N/A")}</td>
       <td style="font-size:12px; color:var(--muted);">${dateStr}</td>
       <td style="display:flex; gap:6px;">
@@ -192,7 +194,7 @@ export function renderAdminUsersTable() {
         <div style="font-weight:800;">${escapeHtml(u.displayName || "Sans nom")}</div>
         <div style="font-size:11px; color:var(--muted);">${escapeHtml(u.email || "")}</div>
       </td>
-      <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(String(u.role || "student").toUpperCase())}</span></td>
+      <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(ROLE_LABELS[u.role || "student"] || u.role)}</span></td>
       <td><span style="font-size:12px;">${details}</span></td>
       <td style="font-size:12px; color:var(--muted);">${dateStr}</td>
       <td style="display:flex; gap:5px; flex-wrap:wrap;">
@@ -252,6 +254,8 @@ export async function inspectStudentByAdmin(studentUid) {
   const banner = document.getElementById("viewContextBanner");
   const bannerText = document.getElementById("viewContextText");
   if (banner) banner.style.display = "flex";
+  const btnReset = document.getElementById("bannerBtnResetOwn");
+  if (btnReset) btnReset.style.display = "inline-flex"; // sinon aucun retour possible vers son propre planning
   if (bannerText) {
     bannerText.innerHTML = `👁️ <b>Supervision :</b> Planning de <b>${escapeHtml(state.activeStudentProfile?.displayName || state.activeStudentProfile?.email || studentUid)}</b>`;
   }

@@ -104,12 +104,24 @@ export function playBeep() {
   // Tous les sons et bips sont désactivés dans l'application
 }
 
+/**
+ * Coefficients qui dépendent de la section.
+ * Section Mathématiques : SVT coefficient 1 (imprimé sur les sujets officiels inclus dans l'application).
+ */
+export function getSectionCoef(subjectId) {
+  const section = (state.activeStudentProfile || state.currentUserProfile)?.section || "Mathematiques";
+  const isMath = section === "Mathematiques";
+  if (subjectId === "svt") return isMath ? 1 : 4;
+  if (subjectId === "info") return isMath ? 1 : 3;
+  return 1;
+}
+
 export function getSubjectMeta(sub = "") {
   const s = (sub || "").toLowerCase();
   if (s.includes("math")) return { cls: "ev-math", ico: "📐", name: "Mathématiques", coef: 4 };
   if (s.includes("phys") || s.includes("chim")) return { cls: "ev-phys", ico: "🔬", name: "Sciences Physiques", coef: 4 };
-  if (s.includes("svt") || s.includes("scie") || s.includes("3ouloum")) return { cls: "ev-svt", ico: "🧬", name: "Sciences SVT", coef: 4 };
-  if (s.includes("info") || s.includes("tic") || s.includes("algo")) return { cls: "ev-info", ico: "💻", name: "Informatique", coef: 3 };
+  if (s.includes("svt") || s.includes("scie") || s.includes("3ouloum")) return { cls: "ev-svt", ico: "🧬", name: "Sciences SVT", coef: getSectionCoef("svt") };
+  if (s.includes("info") || s.includes("tic") || s.includes("algo")) return { cls: "ev-info", ico: "💻", name: "Informatique", coef: getSectionCoef("info") };
   if (s.includes("philo") || s.includes("falsafa")) return { cls: "ev-philo", ico: "🧠", name: "Philosophie", coef: 1 };
   if (s.includes("arab") || s.includes("3arbi")) return { cls: "ev-arabe", ico: "📖", name: "Arabe", coef: 1 };
   if (s.includes("fran") || s.includes("french")) return { cls: "ev-francais", ico: "🇫🇷", name: "Français", coef: 1 };

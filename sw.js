@@ -1,6 +1,6 @@
 // sw.js - Service Worker pour Application Agenda Bac PWA
 // Numéro unique de version : à augmenter à chaque livraison, ici ET dans tous les "?v=" (index.html, js/*.js).
-const VERSION = "21.4";
+const VERSION = "21.5";
 const CACHE_NAME = `agenda-bac-v${VERSION}`;
 
 const STATIC_ASSETS = [
@@ -16,6 +16,7 @@ const STATIC_ASSETS = [
   `./js/arabic-knowledge.js?v=${VERSION}`,
   `./js/auth.js?v=${VERSION}`,
   `./js/calendar.js?v=${VERSION}`,
+  `./js/gemini.js?v=${VERSION}`,
   `./js/grades.js?v=${VERSION}`,
   `./js/jarvis-engine.js?v=${VERSION}`,
   `./js/maps.js?v=${VERSION}`,

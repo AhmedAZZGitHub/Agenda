@@ -3,8 +3,8 @@
 // Vue Répartition avec synchronisation Firebase & Moteur d'Alertes continu
 
 import { database, ref, set, update, remove, onValue } from "./firebase-config.js";
-import { state, escapeHtml, escapeJs } from "./state.js?v=21.4";
-import { sendAppNotification, showInAppToast } from "./notifications.js?v=21.4";
+import { state, escapeHtml, escapeJs } from "./state.js?v=21.5";
+import { sendAppNotification, showInAppToast } from "./notifications.js?v=21.5";
 
 // Cache des notifications déjà envoyées pour éviter le spam
 const sentGoalAlerts = new Set();
@@ -80,8 +80,6 @@ export function attachGoalsFirebaseListener(uid) {
           }
         });
       }
-      // Tri par date de création ou d'échéance
-      list.sort((a, b) => (a.deadlineTimestamp || 0) - (b.deadlineTimestamp || 0));
       state.repartitionGoals = list;
       saveGoalsToLocalStorage();
       renderGoals();
@@ -167,7 +165,8 @@ function formatDeadlineDisplay(goal) {
       relativeText = `Dépassé de ${overdueMins} min`;
     } else {
       const h = Math.floor(overdueMins / 60);
-      relativeText = `Dépassé de ${h}h`;
+      const d = Math.floor(h / 24);
+      relativeText = d >= 1 ? `Dépassé de ${d} jour${d > 1 ? "s" : ""}` : `Dépassé de ${h}h`;
     }
   } else if (isUrgent) {
     const remainingMins = Math.max(1, Math.round(diffMs / (60 * 1000)));
@@ -179,7 +178,7 @@ function formatDeadlineDisplay(goal) {
       relativeText = `Reste ${h}h ${m}m`;
     } else {
       const days = Math.round(diffMs / (24 * 3600 * 1000));
-      relativeText = `Dans ${days} jour(s)`;
+      relativeText = `Dans ${days} jour${days > 1 ? "s" : ""}`;
     }
   }
 
@@ -213,11 +212,10 @@ export function renderGoals() {
   const allGoals = state.repartitionGoals || [];
   const currentScope = state.goalsScopeFilter || "all";
 
-  // Filtrage selon la portée choisie
-  const filteredGoals = allGoals.filter((g) => {
-    if (currentScope === "all") return true;
-    return g.scope === currentScope;
-  });
+  // Filtrage selon la portée choisie, puis tri : objectifs en cours d'abord, échéance la plus proche en premier
+  const filteredGoals = allGoals
+    .filter((g) => currentScope === "all" || g.scope === currentScope)
+    .sort((a, b) => Number(Boolean(a.completed)) - Number(Boolean(b.completed)) || (a.deadlineTimestamp || 0) - (b.deadlineTimestamp || 0));
 
   // Calcul du nombre de terminés / en cours
   const totalCount = filteredGoals.length;
@@ -238,7 +236,7 @@ export function renderGoals() {
   // État vide
   if (filteredGoals.length === 0) {
     const scopeNames = {
-      all: "dans vos objectifs",
+      all: "pour le moment",
       jour: "pour aujourd'hui",
       mois: "pour ce mois-ci",
       seance: "pour cette séance",
@@ -246,13 +244,13 @@ export function renderGoals() {
     container.innerHTML = `
       <div class="goals-empty-state">
         <div class="empty-icon">🎯</div>
-        <div class="empty-title">Aucun défi ${scopeNames[currentScope] || ""}</div>
+        <div class="empty-title">Aucun objectif ${scopeNames[currentScope] || ""}</div>
         <div class="empty-text">
           Créez des objectifs personnalisés avec jauge, étoiles ou compteur de temps pour booster votre productivité.
         </div>
-        <button type="button" class="btn-new-goal-empty" onclick="window.openModalAddGoal()">
-          ➕ Définir mon premier objectif
-        </button>
+        ${state.isReadOnly ? "" : `<button type="button" class="btn-new-goal-empty" onclick="window.openModalAddGoal()">
+          ➕ ${allGoals.length ? "Ajouter un objectif" : "Définir mon premier objectif"}
+        </button>`}
       </div>
     `;
     return;
@@ -385,7 +383,7 @@ function createGoalCardElement(goal) {
           <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', 15)">+15 min</button>
           <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', 30)">+30 min</button>
           <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', 60)">+1h</button>
-          <button type="button" class="btn-time-step btn-step-full" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', ${targetMins - curMins})">Max ✓</button>
+          <button type="button" class="btn-time-step btn-step-full" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', ${Math.max(0, targetMins - curMins)})">Max ✓</button>
         </div>
       </div>
     `;
@@ -437,7 +435,20 @@ function createGoalCardElement(goal) {
     </div>
   `;
 
+  // Parent en consultation : tout est visible, rien n'est modifiable
+  if (state.isReadOnly) {
+    card.querySelectorAll("button, input").forEach((el) => (el.disabled = true));
+    card.querySelector(".btn-goal-delete")?.remove();
+  }
+
   return card;
+}
+
+/** Bloque toute modification en lecture seule (compte parent). */
+function isGoalEditBlocked() {
+  if (!state.isReadOnly) return false;
+  alert("Accès en lecture seule.");
+  return true;
 }
 
 /**
@@ -455,6 +466,7 @@ function formatMinutesToHours(minutes) {
  * Clic sur la checkbox d'un objectif : validation immédiate et sauvegarde Firebase
  */
 export async function handleGoalCheckToggle(goalId, isChecked) {
+  if (isGoalEditBlocked()) return;
   const goal = (state.repartitionGoals || []).find((g) => g.id === goalId);
   if (!goal) return;
 
@@ -499,6 +511,7 @@ export async function handleGoalCheckToggle(goalId, isChecked) {
  * Clic sur une étoile : mise à jour et validation automatique si 5/5
  */
 export async function handleGoalStarClick(goalId, starIndex) {
+  if (isGoalEditBlocked()) return;
   const goal = (state.repartitionGoals || []).find((g) => g.id === goalId);
   if (!goal) return;
 
@@ -542,6 +555,7 @@ export function handleGoalPercentInput(goalId, value) {
  * Commit sur le curseur pourcentage (souris relâchée)
  */
 export async function handleGoalPercentCommit(goalId, value) {
+  if (isGoalEditBlocked()) return;
   const goal = (state.repartitionGoals || []).find((g) => g.id === goalId);
   if (!goal) return;
 
@@ -566,6 +580,7 @@ export async function handleGoalPercentCommit(goalId, value) {
  * Incrément rapide de pourcentage (+25%, +50%, 100%)
  */
 export async function adjustGoalPercent(goalId, increment) {
+  if (isGoalEditBlocked()) return;
   const goal = (state.repartitionGoals || []).find((g) => g.id === goalId);
   if (!goal) return;
 
@@ -596,6 +611,7 @@ export async function adjustGoalPercent(goalId, increment) {
  * Ajout de minutes pour le mode Temps
  */
 export async function addGoalMinutes(goalId, minsToAdd) {
+  if (isGoalEditBlocked()) return;
   const goal = (state.repartitionGoals || []).find((g) => g.id === goalId);
   if (!goal) return;
 
@@ -657,6 +673,7 @@ async function persistGoalUpdate(goalId, patch) {
     });
   } catch (err) {
     console.warn("Erreur sauvegarde update Firebase goal:", err);
+    alert("⚠️ Votre progression n'a pas pu être enregistrée en ligne : " + err.message);
   }
 }
 
@@ -685,6 +702,7 @@ export function confirmDeleteGoal(goalId) {
  * Exécution de la suppression
  */
 export async function deleteGoal(goalId) {
+  if (isGoalEditBlocked()) return;
   state.repartitionGoals = (state.repartitionGoals || []).filter((g) => g.id !== goalId);
   saveGoalsToLocalStorage();
   renderGoals();
@@ -697,6 +715,7 @@ export async function deleteGoal(goalId) {
     await remove(goalRef);
   } catch (err) {
     console.warn("Erreur suppression Firebase goal:", err);
+    alert("⚠️ L'objectif n'a pas pu être supprimé en ligne : " + err.message);
   }
 }
 
@@ -704,6 +723,7 @@ export async function deleteGoal(goalId) {
  * Ouvre la modale d'ajout d'objectif (#modalAddGoal) avec valeurs par défaut
  */
 export function openModalAddGoal() {
+  if (isGoalEditBlocked()) return;
   const modal = document.getElementById("modalAddGoal");
   if (!modal) return;
 
@@ -739,7 +759,10 @@ export function openModalAddGoal() {
   // Date et heure limites par défaut
   const dateInput = document.getElementById("goalDeadlineDateInput");
   const timeInput = document.getElementById("goalDeadlineTimeInput");
-  if (dateInput) dateInput.value = todayStr;
+  if (dateInput) {
+    dateInput.min = todayStr;
+    dateInput.value = todayStr;
+  }
   if (timeInput) timeInput.value = "22:00";
 
   updateDeadlinePresetsForScope(currentScope);
@@ -808,9 +831,9 @@ function updateDeadlinePresetsForScope(scope) {
 
   const now = new Date();
   if (scope === "jour") {
-    // Aujourd'hui à 22:00
+    // Aujourd'hui à 22:00, ou 23:59 s'il est déjà tard
     dateInput.value = toIsoDate(now);
-    timeInput.value = "22:00";
+    timeInput.value = now.getHours() >= 21 ? "23:59" : "22:00";
   } else if (scope === "seance") {
     // Dans 2 heures
     const in2h = new Date(now.getTime() + 2 * 3600 * 1000);
@@ -860,6 +883,7 @@ export function setQuickGoalMinutes(mins) {
  */
 export async function saveNewGoal(event) {
   if (event) event.preventDefault();
+  if (isGoalEditBlocked()) return;
 
   const titleInput = document.getElementById("goalTitleInput");
   const title = (titleInput?.value || "").trim();
@@ -894,7 +918,7 @@ export async function saveNewGoal(event) {
     targetValue = parseInt(starTargetEl?.value || "5", 10);
   } else if (displayMode === "time") {
     const minsEl = document.getElementById("goalTargetMinutesInput");
-    targetValue = Math.max(15, parseInt(minsEl?.value || "120", 10));
+    targetValue = Math.min(600, Math.max(15, parseInt(minsEl?.value, 10) || 120));
   }
 
   // Échéance
@@ -912,6 +936,12 @@ export async function saveNewGoal(event) {
     defaultDate.setHours(22, 0, 0, 0);
     deadlineTimestamp = defaultDate.getTime();
     deadlineIso = defaultDate.toISOString();
+  }
+
+  if (deadlineTimestamp <= Date.now()) {
+    alert("L'échéance est déjà passée. Choisissez une date et une heure à venir.");
+    document.getElementById("goalDeadlineDateInput")?.focus();
+    return;
   }
 
   const goalId = "goal_" + Date.now() + "_" + Math.random().toString(36).substring(2, 6);
@@ -953,6 +983,7 @@ export async function saveNewGoal(event) {
       await set(goalRef, newGoal);
     } catch (err) {
       console.warn("Erreur création Firebase goal:", err);
+      alert("⚠️ L'objectif n'a pas pu être enregistré en ligne : " + err.message);
     }
   }
 }
@@ -968,7 +999,8 @@ export function checkGoalsDeadlines() {
 
   const now = Date.now();
   const TWO_HOURS_MS = 2 * 60 * 60 * 1000;
-  let shouldRerender = false;
+  // Rappels pour l'élève lui-même, pas pour le parent ou l'administrateur qui consulte
+  const isOwnGoals = !state.isReadOnly && getGoalsUid() === state.currentUser?.uid;
 
   goals.forEach((goal) => {
     if (goal.completed) return;
@@ -977,9 +1009,13 @@ export function checkGoalsDeadlines() {
     const diff = goal.deadlineTimestamp - now;
 
     // 1. Alerte si moins de 2h avant échéance (et pas encore expirée)
-    if (diff > 0 && diff <= TWO_HOURS_MS) {
+    if (isOwnGoals && diff > 0 && diff <= TWO_HOURS_MS) {
       const notifTag = `goal_alert_2h_${goal.id}`;
-      if (!sentGoalAlerts.has(notifTag)) {
+      let alreadySent = sentGoalAlerts.has(notifTag);
+      try {
+        alreadySent ||= localStorage.getItem(`sent_alert_${goal.id}`) === "true"; // une seule fois, même après rechargement
+      } catch (e) {}
+      if (!alreadySent) {
         sentGoalAlerts.add(notifTag);
         try {
           localStorage.setItem(`sent_alert_${goal.id}`, "true");
@@ -998,17 +1034,11 @@ export function checkGoalsDeadlines() {
         }
       }
     }
-
-    // 2. Détection du passage en retard pour actualisation du badge
-    if (diff < 0 && !goal.isOverdueMarked) {
-      goal.isOverdueMarked = true;
-      shouldRerender = true;
-    }
   });
 
-  if (shouldRerender) {
-    renderGoals();
-  }
+  // Met à jour les badges et le temps restant, sauf pendant une manipulation du curseur
+  const page = document.getElementById("statsOverlay");
+  if (page?.style.display === "flex" && !page.querySelector(".goal-slider:active")) renderGoals();
 }
 
 // BINDINGS GLOBAUX SUR WINDOW POUR L'INTERFACE UTILISATEUR

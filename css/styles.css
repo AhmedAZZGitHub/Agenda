@@ -4632,3 +4632,12 @@
         width: 100% !important;
       }
     }
+
+    /* ============================================================
+       CORRECTIFS v21.5 (aucun changement en mode sombre)
+       ============================================================ */
+    body:not(.dark-mode) .date-active-label { color: var(--text); }
+    body:not(.dark-mode) .btn-today { background: var(--card); }
+    /* Une confirmation demandée par l'assistant doit rester au-dessus de sa fenêtre */
+    #customConfirmModal { z-index: 1100; }
+    .goal-card :disabled { cursor: default; }

@@ -3,25 +3,12 @@
 // GESTION PERSONNALISÉE DES GROUPES (TP/TD), DES OPTIONS ET RÈGLE STRICTE DE NON-RÉTROACTIVITÉ
 
 import { database, ref, set, update } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, getMon, formatM, getSubjectMeta, escapeHtml } from "./state.js?v=21.4";
-import { render } from "./calendar.js?v=21.4";
+import { askGemini, getAiApiKey, prepareImage } from "./gemini.js?v=21.5";
+import { state, getStudentPath, showLoading, hideLoading, getMon, formatM, getSubjectMeta, escapeHtml } from "./state.js?v=21.5";
+import { render } from "./calendar.js?v=21.5";
 
 let selectedScanFile = null;
 let pendingScannedSessions = [];
-
-export function getScannerApiKey() {
-  return (
-    localStorage.getItem("custom_gemini_api_key") ||
-    localStorage.getItem("gemini_api_key") ||
-    ""
-  );
-}
-
-export function getScannerModelName() {
-  const saved = localStorage.getItem("gemini_model_name");
-  if (saved && saved !== "gemini-2.0-flash") return saved;
-  return "gemini-2.5-flash";
-}
 
 /**
  * Récupère le groupe mémorisé de l'élève (1 ou 2)
@@ -131,6 +118,7 @@ export function onScannerFileSelected(e) {
   const file = e.target.files?.[0];
   if (!file) return;
   selectedScanFile = file;
+  e.target.value = ""; // permet de rechoisir la même photo
   updateScanFileBadge();
 }
 
@@ -142,6 +130,7 @@ export function handleImageUpload(e) {
   const file = e.target.files?.[0];
   if (file) {
     selectedScanFile = file;
+    e.target.value = "";
     updateScanFileBadge();
   }
   openScanConfigModal();
@@ -160,10 +149,10 @@ export async function launchAiScheduleScan() {
     return;
   }
 
-  const apiKey = getScannerApiKey();
+  const apiKey = getAiApiKey();
   if (!apiKey) {
-    if (window.openAiSettingsModal) window.openAiSettingsModal();
-    else if (window.promptSetAiApiKey) window.promptSetAiApiKey();
+    window.openAiSettingsModal();
+    alert("Enregistrez d'abord votre clé Google Gemini.");
     return;
   }
 
@@ -175,28 +164,9 @@ export async function launchAiScheduleScan() {
   showLoading(`🧠 Analyse IA de l'emploi du temps (Groupe ${chosenGroup} • ${chosenOption})...`);
 
   try {
-    const reader = new FileReader();
-    reader.onerror = function () {
-      hideLoading();
-      alert("Erreur de lecture du fichier image.");
-    };
+    const image = await prepareImage(selectedScanFile);
 
-    reader.onload = async function () {
-      try {
-        const base64Data = reader.result.split(",")[1];
-        const primaryModel = getScannerModelName();
-        const fallbackModels = [
-          primaryModel,
-          "gemini-2.5-flash",
-          "gemini-2.5-pro",
-          "gemini-1.5-flash",
-          "gemini-1.5-pro",
-        ].filter((m, i, arr) => m && m !== "gemini-2.0-flash" && arr.indexOf(m) === i);
-
-        let responseData = null;
-        let lastError = null;
-
-        // INSTRUCTION STRICTE AU PROMPT DU SCANNER (GEMINI VISION)
+    // INSTRUCTION STRICTE AU PROMPT DU SCANNER (GEMINI VISION)
         const promptText = `Tu es un assistant expert pour les élèves de lycée en Tunisie (sections Scientifiques, Mathématiques, Sciences Expérimentales, Informatique, Technique, Économie-Gestion, Lettres).
 Analyse cet emploi du temps officiel (ou photo de séances de cours/lycée) et extrait TOUTES les séances de cours qui concernent SPÉCIFIQUEMENT cet élève.
 
@@ -231,119 +201,72 @@ Format des champs :
 - "e" : Heure de fin en minutes depuis minuit (ex: 10h00 = 600, 11h00 = 660, 12h00 = 720, 16h00 = 960, 18h00 = 1080).
 - "type" : "Lycée".`;
 
-        for (const model of fallbackModels) {
-          const endpoints = ["v1beta", "v1"];
-          for (const apiVer of endpoints) {
-            try {
-              const url = `https://generativelanguage.googleapis.com/${apiVer}/models/${model}:generateContent?key=${apiKey}`;
-              const res = await fetch(url, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                  contents: [
-                    {
-                      parts: [
-                        { text: promptText },
-                        {
-                          inlineData: {
-                            mimeType: selectedScanFile.type || "image/jpeg",
-                            data: base64Data,
-                          },
-                        },
-                      ],
-                    },
-                  ],
-                  generationConfig: {
-                    temperature: 0.1,
-                  },
-                }),
-              });
+    const result = await askGemini({
+      json: true,
+      temperature: 0.1,
+      contents: [{ role: "user", parts: [{ inlineData: { mimeType: image.mimeType, data: image.data } }, { text: promptText }] }],
+    });
 
-              if (res.ok) {
-                responseData = await res.json();
-                localStorage.setItem("gemini_model_name", model);
-                break;
-              } else {
-                const errBody = await res.json().catch(() => ({}));
-                lastError = errBody.error?.message || `HTTP ${res.status}`;
-              }
-            } catch (fetchErr) {
-              lastError = fetchErr.message;
-            }
-          }
-          if (responseData) break;
-        }
+    let rawSessions;
+    try {
+      rawSessions = JSON.parse(result.text.match(/\[[\s\S]*\]/)?.[0] ?? result.text);
+    } catch (e) {
+      throw new Error("La réponse de l'IA est illisible. Réessayez avec une photo plus nette.");
+    }
+    // Séances utilisables seulement : jour de 0 à 6, fin après le début, dans la journée
+    rawSessions = (Array.isArray(rawSessions) ? rawSessions : [])
+      .map((s) => ({ ...s, sub: String(s?.sub || "").trim(), day: Number(s?.day), s: Number(s?.s), e: Number(s?.e) }))
+      .filter((s) => s.sub && Number.isInteger(s.day) && s.day >= 0 && s.day <= 6 && s.s >= 0 && s.e > s.s && s.e <= 1440);
 
-        if (!responseData) {
-          throw new Error(lastError || "Impossible de contacter les serveurs Google Vision IA.");
-        }
+    if (!rawSessions.length) {
+      hideLoading();
+      alert("⚠️ Aucune séance n'a été détectée sur cette photo. Assurez-vous que l'image est bien nette et éclairée.");
+      return;
+    }
 
-        const rawText = responseData.candidates?.[0]?.content?.parts?.[0]?.text || "[]";
-        const jsonMatch = rawText.match(/\[[\s\S]*\]/);
-        let cleanJson = jsonMatch ? jsonMatch[0] : rawText.replace(/```json/g, "").replace(/```/g, "").trim();
-        const rawSessions = JSON.parse(cleanJson);
+    // Filtre client-side de sécurité préventive (double barrière)
+    const filteredSessions = rawSessions.filter((s) => {
+      const subLower = (s.sub || "").toLowerCase();
 
-        if (!Array.isArray(rawSessions) || rawSessions.length === 0) {
-          hideLoading();
-          alert("⚠️ Aucune séance n'a été détectée sur cette photo. Assurez-vous que l'image est bien nette et éclairée.");
-          return;
-        }
-
-        // Filtre client-side de sécurité préventive (double barrière)
-        const filteredSessions = rawSessions.filter((s) => {
-          const subLower = (s.sub || "").toLowerCase();
-
-          // 1. Filtrage strict de l'Option
-          const allOptions = ["espagnol", "allemand", "italien", "russe", "chinois"];
-          if (chosenOption === "Aucune") {
-            if (allOptions.some((opt) => subLower.includes(opt))) return false;
-          } else {
-            const chosenLower = chosenOption.toLowerCase();
-            const otherOptions = allOptions.filter((opt) => opt !== chosenLower);
-            if (otherOptions.some((opt) => subLower.includes(opt))) return false;
-          }
-
-          // 2. Filtrage strict du Groupe pour les TP/TD dédoublés
-          if (chosenGroup === "1") {
-            if (/\b(?:g2|gr2|groupe\s*2)\b/i.test(subLower)) return false;
-          } else if (chosenGroup === "2") {
-            if (/\b(?:g1|gr1|groupe\s*1)\b/i.test(subLower)) return false;
-          }
-
-          return true;
-        });
-
-        // Stocker pour l'étape de vérification
-        pendingScannedSessions = filteredSessions.map((s, idx) => ({
-          tempId: idx,
-          sub: s.sub || "Cours",
-          day: typeof s.day === "number" ? Math.max(0, Math.min(6, s.day)) : 0,
-          s: typeof s.s === "number" ? s.s : 480,
-          e: typeof s.e === "number" ? s.e : 600,
-          type: s.type || "Lycée",
-          selected: true,
-        }));
-
-        hideLoading();
-        window.closeModal("scanConfigModal");
-        openScanReviewModal(chosenGroup, chosenOption);
-      } catch (innerErr) {
-        hideLoading();
-        console.error("Erreur Vision IA:", innerErr);
-        if (innerErr.message.includes("blocked") || innerErr.message.includes("403") || innerErr.message.includes("PERMISSION_DENIED")) {
-          alert("⚠️ Clé API requise ou restreinte (Erreur 403: PERMISSION_DENIED).\nVeuillez vérifier ou enregistrer votre clé Google Gemini dans les paramètres.");
-          if (window.openAiSettingsModal) window.openAiSettingsModal();
-          else if (window.promptSetAiApiKey) window.promptSetAiApiKey();
-        } else {
-          alert("⚠️ Erreur lors de l'analyse par l'IA :\n" + innerErr.message + "\n\n💡 Vérifiez votre clé API Google Gemini dans les paramètres ou réessayez avec une photo plus nette.");
-        }
+      // 1. Filtrage strict de l'Option
+      const allOptions = ["espagnol", "allemand", "italien", "russe", "chinois"];
+      if (chosenOption === "Aucune") {
+        if (allOptions.some((opt) => subLower.includes(opt))) return false;
+      } else {
+        const chosenLower = chosenOption.toLowerCase();
+        const otherOptions = allOptions.filter((opt) => opt !== chosenLower);
+        if (otherOptions.some((opt) => subLower.includes(opt))) return false;
       }
-    };
 
-    reader.readAsDataURL(selectedScanFile);
+      // 2. Filtrage strict du Groupe pour les TP/TD dédoublés
+      if (chosenGroup === "1") {
+        if (/\b(?:g2|gr2|groupe\s*2)\b/i.test(subLower)) return false;
+      } else if (chosenGroup === "2") {
+        if (/\b(?:g1|gr1|groupe\s*1)\b/i.test(subLower)) return false;
+      }
+
+      return true;
+    });
+
+    // Stocker pour l'étape de vérification
+    pendingScannedSessions = filteredSessions.map((s, idx) => ({
+      tempId: idx,
+      sub: s.sub,
+      day: s.day,
+      s: s.s,
+      e: s.e,
+      type: "Lycée",
+      selected: true,
+    }));
+
+    hideLoading();
+    window.closeModal("scanConfigModal");
+    openScanReviewModal(chosenGroup, chosenOption);
   } catch (err) {
     hideLoading();
-    alert("Erreur : " + err.message);
+    console.error("Erreur scanner:", err);
+    alert("⚠️ " + err.message);
+    if (err.kind === "key") window.openAiSettingsModal();
   }
 }
 
@@ -486,13 +409,15 @@ export async function commitScanReviewSessions() {
       };
 
       await set(ref(database, getStudentPath("seances/" + newId)), newSessionObj);
-      if (!state.db) state.db = [];
-      state.db.push(newSessionObj);
+      // L'écoute Firebase a déjà pu ajouter la séance : pas de doublon à l'écran
+      if (!state.db.some((x) => x.id === newId)) state.db.push(newSessionObj);
     }
 
     if (typeof render === "function") render();
     hideLoading();
     window.closeModal("scanReviewModal");
+    selectedScanFile = null;
+    pendingScannedSessions = [];
 
     alert(`🎉 ${selectedSessions.length} séances ont été enregistrées avec succès !\n\n🔒 Règle de non-rétroactivité respectée :\nCes cours débutent à la semaine affichée. Vos semaines passées restent 100% intactes.`);
   } catch (err) {
