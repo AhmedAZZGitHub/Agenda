@@ -16,10 +16,10 @@ import {
   update,
   onValue,
 } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.5";
-import { loadAdminKPIs, listenToAnnouncements } from "./admin.js?v=21.5";
-import { render } from "./calendar.js?v=21.5";
-import { switchTrimester, selectBacSubject } from "./grades.js?v=21.5";
+import { state, getStudentPath, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.6";
+import { loadAdminKPIs, listenToAnnouncements } from "./admin.js?v=21.6";
+import { render } from "./calendar.js?v=21.6";
+import { switchTrimester, selectBacSubject } from "./grades.js?v=21.6";
 
 export const MASTER_ADMIN_EMAILS = [
   "ahmedazzouzi72@gmail.com",

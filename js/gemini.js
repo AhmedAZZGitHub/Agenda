@@ -1,7 +1,7 @@
 // js/gemini.js
 // Accès unique à Google Gemini : clé, choix du modèle, appel, erreurs. Utilisé par le tuteur, la dictée, JARVIS et le scanner.
 
-import { escapeHtml } from "./state.js?v=21.5";
+import { escapeHtml } from "./state.js?v=21.6";
 
 /** Modèles proposés, du préféré au plus léger. À mettre à jour ici seulement (https://ai.google.dev/gemini-api/docs/models). */
 export const GEMINI_MODELS = ["gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"];

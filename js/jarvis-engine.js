@@ -3,10 +3,10 @@
 // Aucune règle locale ou regex : toute la compréhension est déléguée directement à l'Intelligence Artificielle
 
 import { database, auth, ref, set, get, remove, update } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, formatM, getMon, getSubjectMeta, escapeHtml } from "./state.js?v=21.5";
-import { getWeekNumber, shouldShowSession, render, openTimer, setTimerPreset, toggleTimer } from "./calendar.js?v=21.5";
-import { loadAdminKPIs, approvePendingAccount } from "./admin.js?v=21.5";
-import { askGemini, getAiApiKey } from "./gemini.js?v=21.5";
+import { state, getStudentPath, showLoading, hideLoading, formatM, getMon, getSubjectMeta, escapeHtml } from "./state.js?v=21.6";
+import { getWeekNumber, shouldShowSession, render, openTimer, setTimerPreset, toggleTimer } from "./calendar.js?v=21.6";
+import { loadAdminKPIs, approvePendingAccount } from "./admin.js?v=21.6";
+import { askGemini, getAiApiKey } from "./gemini.js?v=21.6";
 
 // État de la synthèse vocale (Audio TTS activé par défaut)
 let isJarvisAudioMuted = false;

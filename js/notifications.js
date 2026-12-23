@@ -1,7 +1,7 @@
 // js/notifications.js
 // Système de Notifications et Rappels Intelligents pour les Cours et Séances d'Étude
 
-import { state, formatM, getSubjectMeta, getMon, escapeHtml } from "./state.js?v=21.5";
+import { state, formatM, getSubjectMeta, getMon, escapeHtml } from "./state.js?v=21.6";
 
 const sentNotifications = new Set();
 

@@ -2,21 +2,21 @@
 // Point d'Entrée Principal de l'Application
 
 import { auth, onAuthStateChanged } from "./firebase-config.js";
-import { state, setAppColorTheme, setDarkMode } from "./state.js?v=21.5";
-import { loadUserProfile, detachAllDataListeners, renderUserProfileBar, updateReadOnlyUI } from "./auth.js?v=21.5";
-import { render, updateBacCountdown, updateHomeStreak } from "./calendar.js?v=21.5";
-import { initBacArchiveTabs, switchTrimester } from "./grades.js?v=21.5";
+import { state, setAppColorTheme, setDarkMode } from "./state.js?v=21.6";
+import { loadUserProfile, detachAllDataListeners, renderUserProfileBar, updateReadOnlyUI } from "./auth.js?v=21.6";
+import { render, updateBacCountdown, updateHomeStreak } from "./calendar.js?v=21.6";
+import { initBacArchiveTabs, switchTrimester } from "./grades.js?v=21.6";
 
 // Import modules to register window bindings
-import "./maps.js?v=21.5";
-import "./scanner.js?v=21.5";
-import "./ai-assistant.js?v=21.5";
-import "./jarvis-engine.js?v=21.5";
-import "./admin.js?v=21.5";
-import "./tutor-ai.js?v=21.5";
-import "./repartition.js?v=21.5";
-import { initNotificationsSystem } from "./notifications.js?v=21.5";
-import { initGoalsSystem } from "./repartition.js?v=21.5";
+import "./maps.js?v=21.6";
+import "./scanner.js?v=21.6";
+import "./ai-assistant.js?v=21.6";
+import "./jarvis-engine.js?v=21.6";
+import "./admin.js?v=21.6";
+import "./tutor-ai.js?v=21.6";
+import "./repartition.js?v=21.6";
+import { initNotificationsSystem } from "./notifications.js?v=21.6";
+import { initGoalsSystem } from "./repartition.js?v=21.6";
 
 // Gestion de l'état d'authentification Firebase
 onAuthStateChanged(auth, async (user) => {
@@ -102,7 +102,7 @@ function initApp() {
   // Enregistrement proactif du Service Worker PWA
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=21.5")
+      .register("./sw.js?v=21.6")
       .then((reg) => {
         reg.update();
         console.log("PWA Service Worker actif:", reg.scope);

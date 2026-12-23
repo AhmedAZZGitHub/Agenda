@@ -2496,7 +2496,7 @@
       inset: 0;
       background: rgba(0, 0, 0, 0.6);
       backdrop-filter: blur(5px);
-      z-index: 999;
+      z-index: 20000; /* au-dessus des pages plein écran (10000) */
       align-items: center;
       justify-content: center;
       padding: 12px;
@@ -4634,10 +4634,10 @@
     }
 
     /* ============================================================
-       CORRECTIFS v21.5 (aucun changement en mode sombre)
+       CORRECTIFS v21.6 (aucun changement en mode sombre)
        ============================================================ */
     body:not(.dark-mode) .date-active-label { color: var(--text); }
     body:not(.dark-mode) .btn-today { background: var(--card); }
-    /* Une confirmation demandée par l'assistant doit rester au-dessus de sa fenêtre */
-    #customConfirmModal { z-index: 1100; }
+    /* Ouvertes depuis une autre fenêtre ou depuis le tuteur (99999) : toujours devant */
+    #customConfirmModal, #aiSettingsModal { z-index: 100001; }
     .goal-card :disabled { cursor: default; }

@@ -1,10 +1,10 @@
 // js/tutor-ai.js
 // Tuteur IA Éducatif Gemini Pro (Baccalauréat Tunisien) & Correction d'Exercices par Photo
 
-import { VoiceTranscriber } from "./ai-assistant.js?v=21.5";
-import { askGemini, formatAiText, getAiApiKey, getAiModelName, loadKatex, prepareImage } from "./gemini.js?v=21.5";
-import { state, showLoading, hideLoading, escapeHtml } from "./state.js?v=21.5";
-import { ARABIC_METHODOLOGY_KNOWLEDGE } from "./arabic-knowledge.js?v=21.5";
+import { VoiceTranscriber } from "./ai-assistant.js?v=21.6";
+import { askGemini, formatAiText, getAiApiKey, getAiModelName, loadKatex, prepareImage } from "./gemini.js?v=21.6";
+import { state, showLoading, hideLoading, escapeHtml } from "./state.js?v=21.6";
+import { ARABIC_METHODOLOGY_KNOWLEDGE } from "./arabic-knowledge.js?v=21.6";
 
 let tutorChatHistory = [];
 let tutorChatOwner = null; // la conversation appartient au compte connecté

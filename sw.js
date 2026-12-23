@@ -1,6 +1,6 @@
 // sw.js - Service Worker pour Application Agenda Bac PWA
 // Numéro unique de version : à augmenter à chaque livraison, ici ET dans tous les "?v=" (index.html, js/*.js).
-const VERSION = "21.5";
+const VERSION = "21.6";
 const CACHE_NAME = `agenda-bac-v${VERSION}`;
 
 const STATIC_ASSETS = [

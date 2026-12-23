@@ -2,7 +2,7 @@
 // Gestion du Carnet Trimestriel, Calcul des Moyennes et Annales du Bac (2000 -> 2026)
 
 import { database, ref, set } from "./firebase-config.js";
-import { state, getStudentPath, getSubjectMeta, getSectionCoef, escapeHtml, safeUrl } from "./state.js?v=21.5";
+import { state, getStudentPath, getSubjectMeta, getSectionCoef, escapeHtml, safeUrl } from "./state.js?v=21.6";
 
 export const bacSubjectsList = [
   { id: "math", manifestKey: "math", name: "Mathématiques", coef: 4 },
