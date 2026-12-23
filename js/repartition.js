@@ -3,8 +3,8 @@
 // Vue Répartition avec synchronisation Firebase & Moteur d'Alertes continu
 
 import { database, ref, set, update, remove, onValue } from "./firebase-config.js";
-import { state, escapeHtml, escapeJs } from "./state.js?v=21.6";
-import { sendAppNotification, showInAppToast } from "./notifications.js?v=21.6";
+import { state, escapeHtml, escapeJs } from "./state.js?v=21.7";
+import { sendAppNotification, showInAppToast } from "./notifications.js?v=21.7";
 
 // Cache des notifications déjà envoyées pour éviter le spam
 const sentGoalAlerts = new Set();

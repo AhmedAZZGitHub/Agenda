@@ -1,10 +1,10 @@
 // js/ai-assistant.js
 // Assistant Vocal Multilingue Continu (Tounsi / Arabe / Français), Gemini Pro & Vision Scanner
 
-import { state, escapeHtml } from "./state.js?v=21.6";
-import { askGemini, getAiApiKey, getAiModelName, DEFAULT_GEMINI_MODEL, GEMINI_MODELS } from "./gemini.js?v=21.6";
-import { executeJarvisCommand } from "./jarvis-engine.js?v=21.6";
-import { handleImageUpload } from "./scanner.js?v=21.6";
+import { state, escapeHtml } from "./state.js?v=21.7";
+import { askGemini, getAiApiKey, getAiModelName, DEFAULT_GEMINI_MODEL, GEMINI_MODELS } from "./gemini.js?v=21.7";
+import { executeJarvisCommand } from "./jarvis-engine.js?v=21.7";
+import { handleImageUpload } from "./scanner.js?v=21.7";
 
 let selectedAiSpeechLang = "ar-TN";
 let aiSpeechRecognition = null;

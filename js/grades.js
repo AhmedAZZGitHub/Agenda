@@ -2,7 +2,8 @@
 // Gestion du Carnet Trimestriel, Calcul des Moyennes et Annales du Bac (2000 -> 2026)
 
 import { database, ref, set } from "./firebase-config.js";
-import { state, getStudentPath, getSubjectMeta, getSectionCoef, escapeHtml, safeUrl } from "./state.js?v=21.6";
+import { state, getStudentPath, getSubjectMeta, getSectionCoef, escapeHtml, safeUrl } from "./state.js?v=21.7";
+import { BAC_COURSES } from "./bac-courses.js?v=21.7";
 
 export const bacSubjectsList = [
   { id: "math", manifestKey: "math", name: "Mathématiques", coef: 4 },
@@ -107,6 +108,28 @@ export function searchBacOnline(subjectName, year, type = "sujet") {
   window.open(`https://www.google.com/search?q=${query}`, "_blank");
 }
 
+// Cours couverts par un sujet : [["Ex 1", ["Similitudes", ...]], ...] ou [] si non renseigné
+function getBacCourses(subjectId, year) {
+  return BAC_COURSES[subjectId]?.[year] || [];
+}
+
+// Recherche sans tenir compte des accents ni des majuscules
+function normalizeText(text) {
+  return String(text).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function bacCoursesHtml(courses) {
+  if (courses.length === 0) return "";
+  const lines = courses
+    .map(([part, names]) => `<li><b style="color:var(--text);">${escapeHtml(part)} :</b> ${names.map(escapeHtml).join(" • ")}</li>`)
+    .join("");
+  return `
+      <div class="bac-courses" style="font-size:11.5px; line-height:1.5; color:var(--muted);">
+        <div style="font-weight:800; color:var(--text);">📚 Cours à réviser</div>
+        <ul style="list-style:none; margin:2px 0 0; padding:0;">${lines}</ul>
+      </div>`;
+}
+
 export function renderBacArchiveGrid() {
   const grid = document.getElementById("bacExamsGrid") || document.getElementById("bacArchiveGrid");
   if (!grid) return;
@@ -119,7 +142,7 @@ export function renderBacArchiveGrid() {
   const manifest = window.BAC_LOCAL_MANIFEST || window.BAC_MANIFEST_DATA || {};
   const manifestData = manifest[sub.manifestKey] || manifest[sub.id] || {};
 
-  // Recherche par année
+  // Recherche par année ou par cours
   const searchInput = document.getElementById("bacYearFilterInput");
   const searchQuery = searchInput ? searchInput.value.trim() : "";
 
@@ -155,7 +178,11 @@ export function renderBacArchiveGrid() {
     if (isDone) doneCount++;
 
     // Filtres
-    if (searchQuery && !year.includes(searchQuery)) return;
+    const courses = getBacCourses(sub.id, year);
+    if (searchQuery && !year.includes(searchQuery)) {
+      const query = normalizeText(searchQuery);
+      if (!courses.some(([, names]) => names.some((name) => normalizeText(name).includes(query)))) return;
+    }
     if (bacArchiveFilter === "done" && !isDone) return;
     if (bacArchiveFilter === "todo" && isDone) return;
     if (bacArchiveFilter === "starred" && !isStarred) return;
@@ -178,7 +205,7 @@ export function renderBacArchiveGrid() {
           ${isStarred ? "⭐" : "☆"}
         </button>
       </div>
-
+${bacCoursesHtml(courses)}
       <div style="display:flex; gap:6px; margin:8px 0; flex-wrap:wrap;">
         ${
           pdfUrl
