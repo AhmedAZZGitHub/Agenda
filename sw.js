@@ -1,14 +1,29 @@
 // sw.js - Service Worker pour Application Agenda Bac PWA
-const CACHE_NAME = "agenda-bac-v21.3";
+// Numéro unique de version : à augmenter à chaque livraison, ici ET dans tous les "?v=" (index.html, js/*.js).
+const VERSION = "21.4";
+const CACHE_NAME = `agenda-bac-v${VERSION}`;
 
 const STATIC_ASSETS = [
   "./",
   "./index.html",
   "./manifest.json",
-  "./css/styles.css",
-  "./js/repartition.js",
-  "./js/arabic-knowledge.js",
-  "./js/jarvis-engine.js",
+  `./css/styles.css?v=${VERSION}`,
+  `./bac_manifest.js?v=${VERSION}`,
+  "./js/firebase-config.js",
+  `./js/admin.js?v=${VERSION}`,
+  `./js/ai-assistant.js?v=${VERSION}`,
+  `./js/app.js?v=${VERSION}`,
+  `./js/arabic-knowledge.js?v=${VERSION}`,
+  `./js/auth.js?v=${VERSION}`,
+  `./js/calendar.js?v=${VERSION}`,
+  `./js/grades.js?v=${VERSION}`,
+  `./js/jarvis-engine.js?v=${VERSION}`,
+  `./js/maps.js?v=${VERSION}`,
+  `./js/notifications.js?v=${VERSION}`,
+  `./js/repartition.js?v=${VERSION}`,
+  `./js/scanner.js?v=${VERSION}`,
+  `./js/state.js?v=${VERSION}`,
+  `./js/tutor-ai.js?v=${VERSION}`,
   "./icons/icon-192.png",
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",

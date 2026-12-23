@@ -3,10 +3,10 @@
 // Aucune règle locale ou regex : toute la compréhension est déléguée directement à l'Intelligence Artificielle
 
 import { database, auth, ref, set, get, remove, update } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, formatM } from "./state.js?v=21.0";
-import { getSessionDateKey, render, openTimer, setTimerPreset, toggleTimer } from "./calendar.js?v=21.0";
-import { loadAdminKPIs } from "./admin.js?v=21.0";
-import { getAiModelName, getAiApiKey } from "./ai-assistant.js?v=21.0";
+import { state, getStudentPath, showLoading, hideLoading, formatM, escapeHtml } from "./state.js?v=21.4";
+import { getSessionDateKey, render, openTimer, setTimerPreset, toggleTimer } from "./calendar.js?v=21.4";
+import { loadAdminKPIs, approvePendingAccount } from "./admin.js?v=21.4";
+import { getAiModelName, getAiApiKey } from "./ai-assistant.js?v=21.4";
 
 // État de la synthèse vocale (Audio TTS activé par défaut)
 let isJarvisAudioMuted = false;
@@ -680,12 +680,12 @@ export async function executeJarvisToolCall(toolName, toolArgs) {
 
       if (!targetUid) throw new Error(`Aucune demande trouvée pour "${toolArgs.email_ou_nom}".`);
 
-      await update(ref(database, `users/${targetUid}`), { status: "approved" });
+      const roleDowngraded = await approvePendingAccount(targetUid);
       await loadAdminKPIs();
 
       return {
         succes: true,
-        message: `Compte de ${targetUser.displayName || targetUser.email} validé avec succès.`,
+        message: `Compte de ${targetUser.displayName || targetUser.email} validé ${roleDowngraded ? "comme élève (rôle administrateur non accordé)" : "avec succès"}.`,
       };
     }
 
@@ -823,7 +823,7 @@ export async function executeJarvisCommand(rawUserText) {
   const transcriptEl = document.getElementById("jarvisLiveTranscript");
   if (transcriptEl) {
     transcriptEl.style.display = "block";
-    transcriptEl.innerHTML = `<div class="user-text">🗣️ <b>Ordre :</b> ${text}</div>`;
+    transcriptEl.innerHTML = `<div class="user-text">🗣️ <b>Ordre :</b> ${escapeHtml(text)}</div>`;
   }
 
   const apiKey = getAiApiKey();
@@ -980,8 +980,8 @@ export async function executeJarvisCommand(rawUserText) {
           finalAssistantMessage = res.message;
           if (transcriptEl) {
             transcriptEl.innerHTML = `
-              <div class="user-text">🗣️ <b>Ordre :</b> ${text}</div>
-              <div class="jarvis-text">🤖 <b>JARVIS :</b> ${finalAssistantMessage}</div>
+              <div class="user-text">🗣️ <b>Ordre :</b> ${escapeHtml(text)}</div>
+              <div class="jarvis-text">🤖 <b>JARVIS :</b> ${escapeHtml(finalAssistantMessage)}</div>
             `;
           }
         }
@@ -1019,7 +1019,7 @@ export async function executeJarvisCommand(rawUserText) {
           </button>
         </div>
         <div style="font-size:13px; line-height:1.5; color:#e2e8f0;">
-          ${finalAssistantMessage.replace(/\n/g, "<br>")}
+          ${escapeHtml(finalAssistantMessage).replace(/\n/g, "<br>")}
         </div>
       </div>
     `;
@@ -1029,8 +1029,8 @@ export async function executeJarvisCommand(rawUserText) {
   if (transcriptEl) {
     transcriptEl.style.display = "block";
     transcriptEl.innerHTML = `
-      <div class="user-text">🗣️ <b>Ordre :</b> ${text}</div>
-      <div class="jarvis-text">🤖 <b>JARVIS :</b> ${finalAssistantMessage}</div>
+      <div class="user-text">🗣️ <b>Ordre :</b> ${escapeHtml(text)}</div>
+      <div class="jarvis-text">🤖 <b>JARVIS :</b> ${escapeHtml(finalAssistantMessage)}</div>
     `;
   }
 
@@ -1118,7 +1118,7 @@ export function startJarvisAdminRecording() {
       }
       if (transcriptEl && combined) {
         transcriptEl.style.display = "block";
-        transcriptEl.innerHTML = `<div class="user-text">🗣️ <b>Dictée :</b> ${combined}</div>`;
+        transcriptEl.innerHTML = `<div class="user-text">🗣️ <b>Dictée :</b> ${escapeHtml(combined)}</div>`;
       }
     };
 
@@ -1159,7 +1159,7 @@ export async function executeJarvisAdminCommandDirect() {
   const transcriptEl = document.getElementById("jarvisLiveTranscript");
   if (transcriptEl) {
     transcriptEl.style.display = "block";
-    transcriptEl.innerHTML = `<div class="user-text">⚡ <b>Ordre en cours :</b> ${rawText}</div>`;
+    transcriptEl.innerHTML = `<div class="user-text">⚡ <b>Ordre en cours :</b> ${escapeHtml(rawText)}</div>`;
   }
 
   await executeJarvisCommand(rawText);

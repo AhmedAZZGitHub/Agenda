@@ -26,6 +26,37 @@ export const state = {
   currentBacSubjectId: "math",
 };
 
+/** Échappe un texte saisi par un utilisateur avant de l'insérer dans du HTML. */
+export function escapeHtml(value) {
+  if (value === null || value === undefined) return "";
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
+/**
+ * Échappe une valeur placée entre apostrophes dans un attribut onclick="...('valeur')".
+ * escapeHtml ne suffit pas ici : le navigateur décode les entités avant d'exécuter le code.
+ */
+export function escapeJs(value) {
+  if (value === null || value === undefined) return "";
+  return String(value).replace(/[^A-Za-z0-9 _.@-]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+}
+
+/** N'accepte qu'un lien http(s) ou relatif (bloque javascript:, data:, etc.). */
+export function safeUrl(url) {
+  if (!url) return null;
+  try {
+    const protocol = new URL(url, window.location.href).protocol;
+    return ["http:", "https:", window.location.protocol].includes(protocol) ? String(url) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 export function getStudentPath(subPath = "") {
   const uid = state.activeStudentUid || (state.currentUser && state.currentUser.uid) || "guest_demo";
   const cleanSub = (subPath || "").replace(/^\/+/, "");

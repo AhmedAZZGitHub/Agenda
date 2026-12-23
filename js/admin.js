@@ -1,8 +1,8 @@
 // js/admin.js
 // Console d'Administration, Validation des Comptes et Annonces Globales
 
-import { database, auth, ref, get, set, remove, onValue, sendPasswordResetEmail } from "./firebase-config.js";
-import { state, showLoading, hideLoading } from "./state.js?v=21.0";
+import { database, auth, ref, get, set, update, remove, onValue, sendPasswordResetEmail } from "./firebase-config.js";
+import { state, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.4";
 
 export function switchAdminTab(tab) {
   const tabPending = document.getElementById("adminTabPending");
@@ -33,7 +33,8 @@ export async function loadAdminKPIs() {
 
     if (usersSnap.exists()) {
       usersSnap.forEach((child) => {
-        const u = child.val();
+        // L'UID fiable est la clé Firebase, pas le champ "uid" que l'utilisateur peut modifier
+        const u = { ...child.val(), uid: child.key };
         state.allUsersCache.push(u);
         total++;
         if (u.role === "student") students++;
@@ -75,31 +76,50 @@ export function renderAdminPendingTable() {
   pendingUsers.forEach((u) => {
     const tr = document.createElement("tr");
     const dateStr = u.createdAt ? new Date(u.createdAt).toLocaleDateString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "Récemment";
-    const roleBadgeClass = `role-${u.role || "student"}`;
+    const roleBadgeClass = `role-${escapeHtml(u.role || "student")}`;
 
     tr.innerHTML = `
       <td>
-        <div style="font-weight:800;">${u.displayName || "Sans nom"}</div>
-        <div style="font-size:11px; color:var(--muted);">${u.email || ""}</div>
+        <div style="font-weight:800;">${escapeHtml(u.displayName || "Sans nom")}</div>
+        <div style="font-size:11px; color:var(--muted);">${escapeHtml(u.email || "")}</div>
       </td>
-      <td><span class="role-badge ${roleBadgeClass}">${(u.role || "student").toUpperCase()}</span></td>
-      <td>${u.section || "N/A"}</td>
+      <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(String(u.role || "student").toUpperCase())}</span></td>
+      <td>${escapeHtml(u.section || "N/A")}</td>
       <td style="font-size:12px; color:var(--muted);">${dateStr}</td>
       <td style="display:flex; gap:6px;">
-        <button class="btn-add" style="padding:5px 12px; font-size:12px;" onclick="window.approveUserByAdmin('${u.uid}')">✅ Accepter</button>
-        <button class="btn-action" style="padding:5px 10px; font-size:12px; color:#ef4444;" onclick="window.rejectUserByAdmin('${u.uid}', '${u.parentLinkCode || ""}')">❌ Refuser</button>
+        <button class="btn-add" style="padding:5px 12px; font-size:12px;" onclick="window.approveUserByAdmin('${escapeJs(u.uid)}')">✅ Accepter</button>
+        <button class="btn-action" style="padding:5px 10px; font-size:12px; color:#ef4444;" onclick="window.rejectUserByAdmin('${escapeJs(u.uid)}', '${escapeJs(u.parentLinkCode)}')">❌ Refuser</button>
       </td>
     `;
     tbody.appendChild(tr);
   });
 }
 
+/**
+ * Valide un compte. Le rôle "admin" ne s'obtient jamais par une demande d'inscription :
+ * une demande qui le réclame est validée comme simple élève.
+ * Renvoie true si le rôle demandé a été ramené à "student".
+ */
+export async function approvePendingAccount(uid) {
+  const snap = await get(ref(database, `users/${uid}`));
+  const user = snap.val() || {};
+  const roleDowngraded = user.status === "pending" && Boolean(user.role) && !["student", "parent"].includes(user.role);
+  const changes = { status: "approved" };
+  if (roleDowngraded) changes.role = "student";
+  await update(ref(database, `users/${uid}`), changes);
+  return roleDowngraded;
+}
+
 export async function approveUserByAdmin(uid) {
   showLoading("Validation du compte...");
   try {
-    await set(ref(database, `users/${uid}/status`), "approved");
+    const roleDowngraded = await approvePendingAccount(uid);
     hideLoading();
-    alert("Compte validé avec succès ! L'utilisateur peut désormais se connecter.");
+    alert(
+      roleDowngraded
+        ? "Compte validé comme ÉLÈVE : le rôle demandé (administrateur) n'est pas accordé par inscription."
+        : "Compte validé avec succès ! L'utilisateur peut désormais se connecter."
+    );
     loadAdminKPIs();
   } catch (e) {
     hideLoading();
@@ -149,7 +169,7 @@ export function renderAdminUsersTable() {
   filtered.forEach((u) => {
     const tr = document.createElement("tr");
     const dateStr = u.createdAt ? new Date(u.createdAt).toLocaleDateString("fr-FR") : "N/A";
-    const roleBadgeClass = `role-${u.role || "student"}`;
+    const roleBadgeClass = `role-${escapeHtml(u.role || "student")}`;
     const status = u.status || "approved";
 
     let statusBadge = `<span style="font-size:11px; font-weight:800; background:#dcfce7; color:#15803d; padding:2px 7px; border-radius:99px;">✅ Actif</span>`;
@@ -160,28 +180,28 @@ export function renderAdminUsersTable() {
     }
 
     let details = "-";
-    if (u.role === "student" || u.role === "admin") details = `Section: <b>${u.section || "Maths"}</b> | Code: <code>${u.parentLinkCode || "N/A"}</code>`;
+    if (u.role === "student" || u.role === "admin") details = `Section: <b>${escapeHtml(u.section || "Maths")}</b> | Code: <code>${escapeHtml(u.parentLinkCode || "N/A")}</code>`;
     else if (u.role === "parent") details = `${(u.linkedStudents || []).length} élève(s) associé(s)`;
 
     const isTutorActive = u.tutorAiEnabled !== false;
-    const tutorToggleBtn = `<button type="button" class="btn-action" style="padding:4px 8px; font-size:11px; ${isTutorActive ? "color:#059669; font-weight:800; border-color:#a7f3d0; background:#ecfdf5;" : "color:#ef4444; border-color:#fecdd3; background:#fff1f2;"}" title="Activer / Désactiver le Tuteur IA pour ce compte" onclick="window.toggleUserTutorAi('${u.uid}', ${isTutorActive})">${isTutorActive ? "🤖 Tuteur: Actif ✅" : "🤖 Tuteur: Inactif ❌"}</button>`;
+    const tutorToggleBtn = `<button type="button" class="btn-action" style="padding:4px 8px; font-size:11px; ${isTutorActive ? "color:#059669; font-weight:800; border-color:#a7f3d0; background:#ecfdf5;" : "color:#ef4444; border-color:#fecdd3; background:#fff1f2;"}" title="Activer / Désactiver le Tuteur IA pour ce compte" onclick="window.toggleUserTutorAi('${escapeJs(u.uid)}', ${isTutorActive})">${isTutorActive ? "🤖 Tuteur: Actif ✅" : "🤖 Tuteur: Inactif ❌"}</button>`;
 
     tr.innerHTML = `
       <td>${statusBadge}</td>
       <td>
-        <div style="font-weight:800;">${u.displayName || "Sans nom"}</div>
-        <div style="font-size:11px; color:var(--muted);">${u.email || ""}</div>
+        <div style="font-weight:800;">${escapeHtml(u.displayName || "Sans nom")}</div>
+        <div style="font-size:11px; color:var(--muted);">${escapeHtml(u.email || "")}</div>
       </td>
-      <td><span class="role-badge ${roleBadgeClass}">${(u.role || "student").toUpperCase()}</span></td>
+      <td><span class="role-badge ${roleBadgeClass}">${escapeHtml(String(u.role || "student").toUpperCase())}</span></td>
       <td><span style="font-size:12px;">${details}</span></td>
       <td style="font-size:12px; color:var(--muted);">${dateStr}</td>
       <td style="display:flex; gap:5px; flex-wrap:wrap;">
-        <button class="btn-action" style="padding:4px 8px; font-size:11px;" title="Copier l'UID" onclick="navigator.clipboard.writeText('${u.uid}'); alert('📋 UID copié : ${u.uid}')">📋 UID</button>
-        ${status === "pending" ? `<button class="btn-add" style="padding:4px 8px; font-size:11px;" onclick="window.approveUserByAdmin('${u.uid}')">✅ Valider</button>` : ""}
+        <button class="btn-action" style="padding:4px 8px; font-size:11px;" title="Copier l'UID" onclick="navigator.clipboard.writeText('${escapeJs(u.uid)}'); alert('📋 UID copié : ${escapeJs(u.uid)}')">📋 UID</button>
+        ${status === "pending" ? `<button class="btn-add" style="padding:4px 8px; font-size:11px;" onclick="window.approveUserByAdmin('${escapeJs(u.uid)}')">✅ Valider</button>` : ""}
         ${tutorToggleBtn}
-        ${(u.role === "student" || u.role === "admin") && status === "approved" ? `<button class="btn-action" style="padding:4px 8px; font-size:11px;" onclick="window.inspectStudentByAdmin('${u.uid}')">👁️ Inspecter</button>` : ""}
-        <button class="btn-action" style="padding:4px 8px; font-size:11px;" title="Envoyer email de réinitialisation" onclick="window.adminResetUserPassword('${u.email}')">🔑 Réinit Pass</button>
-        <button class="btn-action" style="padding:4px 8px; font-size:11px; color:#ef4444;" onclick="window.deleteUserByAdmin('${u.uid}', '${u.parentLinkCode || ""}')">🗑️</button>
+        ${(u.role === "student" || u.role === "admin") && status === "approved" ? `<button class="btn-action" style="padding:4px 8px; font-size:11px;" onclick="window.inspectStudentByAdmin('${escapeJs(u.uid)}')">👁️ Inspecter</button>` : ""}
+        <button class="btn-action" style="padding:4px 8px; font-size:11px;" title="Envoyer email de réinitialisation" onclick="window.adminResetUserPassword('${escapeJs(u.email)}')">🔑 Réinit Pass</button>
+        <button class="btn-action" style="padding:4px 8px; font-size:11px; color:#ef4444;" onclick="window.deleteUserByAdmin('${escapeJs(u.uid)}', '${escapeJs(u.parentLinkCode)}')">🗑️</button>
       </td>
     `;
     tbody.appendChild(tr);
@@ -233,7 +253,7 @@ export async function inspectStudentByAdmin(studentUid) {
   const bannerText = document.getElementById("viewContextText");
   if (banner) banner.style.display = "flex";
   if (bannerText) {
-    bannerText.innerHTML = `👁️ <b>Supervision :</b> Planning de <b>${state.activeStudentProfile?.displayName || state.activeStudentProfile?.email || studentUid}</b>`;
+    bannerText.innerHTML = `👁️ <b>Supervision :</b> Planning de <b>${escapeHtml(state.activeStudentProfile?.displayName || state.activeStudentProfile?.email || studentUid)}</b>`;
   }
 
   window.attachStudentDataListeners(studentUid);
@@ -287,7 +307,7 @@ export function listenToAnnouncements() {
     const barText = document.getElementById("activeAnnouncementText");
     if (annList.length > 0) {
       const latest = annList[annList.length - 1];
-      if (barText) barText.innerHTML = `📢 <b>${latest.title}</b> : ${latest.content} <span style="font-size:10px; opacity:0.8">(${latest.date})</span>`;
+      if (barText) barText.innerHTML = `📢 <b>${escapeHtml(latest.title)}</b> : ${escapeHtml(latest.content)} <span style="font-size:10px; opacity:0.8">(${escapeHtml(latest.date)})</span>`;
       if (bar) bar.style.display = "flex";
     } else {
       if (bar) bar.style.display = "none";
@@ -300,11 +320,11 @@ export function listenToAnnouncements() {
         adminList.innerHTML += `
           <div style="background:var(--bg); border:1.5px solid var(--dash); border-radius:12px; padding:12px; display:flex; justify-content:space-between; align-items:center;">
             <div>
-              <div style="font-weight:800; font-size:14px;">${a.title}</div>
-              <div style="font-size:12px; color:var(--muted); margin-top:2px;">${a.content}</div>
-              <div style="font-size:11px; color:var(--primary); margin-top:4px;">Par ${a.author} le ${a.date}</div>
+              <div style="font-weight:800; font-size:14px;">${escapeHtml(a.title)}</div>
+              <div style="font-size:12px; color:var(--muted); margin-top:2px;">${escapeHtml(a.content)}</div>
+              <div style="font-size:11px; color:var(--primary); margin-top:4px;">Par ${escapeHtml(a.author)} le ${escapeHtml(a.date)}</div>
             </div>
-            <button class="btn-action" style="color:#ef4444;" onclick="window.deleteAnnouncement('${a.id}')">Supprimer 🗑️</button>
+            <button class="btn-action" style="color:#ef4444;" onclick="window.deleteAnnouncement('${escapeJs(a.id)}')">Supprimer 🗑️</button>
           </div>
         `;
       });

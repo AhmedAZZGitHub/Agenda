@@ -1,7 +1,7 @@
 // js/maps.js
 // Gestion des Cartes Interactives Leaflet pour les cours particuliers et Navigation GPS
 
-import { state, getSubjectMeta, formatM } from "./state.js?v=21.0";
+import { state, getSubjectMeta, formatM, escapeHtml } from "./state.js?v=21.4";
 
 let pickerMap = null;
 let pickerMarker = null;
@@ -141,7 +141,7 @@ export function openMapViewer(sessionId) {
       viewerMap.setView([loc.lat, loc.lng], 14);
       viewerMarker.setLatLng([loc.lat, loc.lng]);
     }
-    viewerMarker.bindPopup(`<b>${meta.ico} ${ev.sub}</b><br>${loc.address || "Cours Particulier"}`).openPopup();
+    viewerMarker.bindPopup(`<b>${meta.ico} ${escapeHtml(ev.sub)}</b><br>${escapeHtml(loc.address || "Cours Particulier")}`).openPopup();
   }, 150);
 }
 
@@ -195,7 +195,7 @@ export function renderDetailSessionMap(loc, meta, sub) {
         sdDetailMap.setView([loc.lat, loc.lng], 14);
         sdDetailMarker.setLatLng([loc.lat, loc.lng]);
       }
-      sdDetailMarker.bindPopup(`<b>${meta.ico} ${sub}</b><br>${loc.address || "Cours Particulier"}`).openPopup();
+      sdDetailMarker.bindPopup(`<b>${meta.ico} ${escapeHtml(sub)}</b><br>${escapeHtml(loc.address || "Cours Particulier")}`).openPopup();
     }
   }, 150);
 }

@@ -15,12 +15,11 @@ import {
   get,
   update,
   onValue,
-  off,
 } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading } from "./state.js?v=21.0";
-import { loadAdminKPIs, listenToAnnouncements } from "./admin.js?v=21.0";
-import { render } from "./calendar.js?v=21.0";
-import { switchTrimester, selectBacSubject } from "./grades.js?v=21.0";
+import { state, getStudentPath, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.4";
+import { loadAdminKPIs, listenToAnnouncements } from "./admin.js?v=21.4";
+import { render } from "./calendar.js?v=21.4";
+import { switchTrimester, selectBacSubject } from "./grades.js?v=21.4";
 
 export const MASTER_ADMIN_EMAILS = [
   "ahmedazzouzi72@gmail.com",
@@ -59,16 +58,18 @@ export function switchAuthTab(tab) {
   if (regForm) regForm.style.display = tab === "register" ? "flex" : "none";
 }
 
+// Rôles ouverts à l'inscription. Un administrateur est désigné autrement (MASTER_ADMIN_EMAILS ou console Firebase).
+const REGISTRABLE_ROLES = ["student", "parent"];
+
 export function selectRole(role) {
+  if (!REGISTRABLE_ROLES.includes(role)) role = "student";
   state.selectedRegRole = role;
   const optStudent = document.getElementById("roleOpt_student");
   const optParent = document.getElementById("roleOpt_parent");
-  const optAdmin = document.getElementById("roleOpt_admin");
   const secGroup = document.getElementById("regSectionGroup");
 
   if (optStudent) optStudent.classList.toggle("active", role === "student");
   if (optParent) optParent.classList.toggle("active", role === "parent");
-  if (optAdmin) optAdmin.classList.toggle("active", role === "admin");
   if (secGroup) secGroup.style.display = role === "student" ? "block" : "none";
 }
 
@@ -136,7 +137,7 @@ export async function handleRegister(e) {
       uid: uid,
       email: email,
       displayName: name,
-      role: isMaster ? "admin" : state.selectedRegRole,
+      role: isMaster ? "admin" : REGISTRABLE_ROLES.includes(state.selectedRegRole) ? state.selectedRegRole : "student",
       status: isMaster ? "approved" : "pending",
       section: state.selectedRegRole === "student" ? section : null,
       parentLinkCode: parentCode || null,
@@ -722,9 +723,9 @@ export async function renderParentLinkedStudentsList() {
     item.innerHTML = `
       <div style="display: flex; align-items: center; gap: 6px; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
         <span>🎓</span>
-        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${name}<small style="color:var(--muted);font-weight:600;">${section}</small></span>
+        <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(name)}<small style="color:var(--muted);font-weight:600;">${escapeHtml(section)}</small></span>
       </div>
-      <button type="button" class="btn-action" style="padding: 3px 8px; font-size: 11px; font-weight: 700; background: rgba(239, 68, 68, 0.1); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 6px; cursor: pointer; flex-shrink: 0;" onclick="window.unlinkChild('${sUid}')" title="Dissocier cet élève">
+      <button type="button" class="btn-action" style="padding: 3px 8px; font-size: 11px; font-weight: 700; background: rgba(239, 68, 68, 0.1); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.25); border-radius: 6px; cursor: pointer; flex-shrink: 0;" onclick="window.unlinkChild('${escapeJs(sUid)}')" title="Dissocier cet élève">
         🗑️ Dissocier
       </button>
     `;
@@ -800,7 +801,8 @@ export async function onParentSelectChild(sUid) {
 }
 
 export function detachAllDataListeners() {
-  state.activeDataListeners.forEach(({ refPath, callback }) => off(refPath, callback));
+  // onValue() renvoie une fonction d'arrêt : l'appeler est la seule façon fiable de couper l'écoute
+  state.activeDataListeners.forEach((stopListening) => stopListening());
   state.activeDataListeners = [];
   if (window.detachGoalsFirebaseListener) {
     window.detachGoalsFirebaseListener();
@@ -818,7 +820,7 @@ export function attachStudentDataListeners(sUid) {
     });
     render();
   });
-  state.activeDataListeners.push({ refPath: seancesRef, callback: onSeances });
+  state.activeDataListeners.push(onSeances);
 
   const examsRef = ref(database, `student_data/${sUid}/examens`);
   const onExams = onValue(examsRef, (snapshot) => {
@@ -828,28 +830,28 @@ export function attachStudentDataListeners(sUid) {
     });
     render();
   });
-  state.activeDataListeners.push({ refPath: examsRef, callback: onExams });
+  state.activeDataListeners.push(onExams);
 
   const notesRef = ref(database, `student_data/${sUid}/notes_trimestrielles`);
   const onNotes = onValue(notesRef, (snapshot) => {
     state.userGrades = snapshot.val() || {};
     switchTrimester(state.currentTrimester);
   });
-  state.activeDataListeners.push({ refPath: notesRef, callback: onNotes });
+  state.activeDataListeners.push(onNotes);
 
   const bacArchiveRef = ref(database, `student_data/${sUid}/bac_archive`);
   const onBac = onValue(bacArchiveRef, (snapshot) => {
     state.bacArchiveData = snapshot.val() || {};
     selectBacSubject(state.currentBacSubjectId);
   });
-  state.activeDataListeners.push({ refPath: bacArchiveRef, callback: onBac });
+  state.activeDataListeners.push(onBac);
 
   const seancesTodosRef = ref(database, `student_data/${sUid}/seances_todos`);
   const onSeancesTodos = onValue(seancesTodosRef, (snapshot) => {
     state.sessionDateTodos = snapshot.val() || {};
     render();
   });
-  state.activeDataListeners.push({ refPath: seancesTodosRef, callback: onSeancesTodos });
+  state.activeDataListeners.push(onSeancesTodos);
 
   // Écouteur en direct des Objectifs Multi-Échelles : users/${sUid}/repartition_goals
   if (window.attachGoalsFirebaseListener) {

@@ -2,10 +2,10 @@
 // Assistant Vocal Multilingue Continu (Tounsi / Arabe / Français), Gemini Pro & Vision Scanner
 
 import { database, ref, set } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading } from "./state.js?v=21.0";
-import { getSessionDateKey, render } from "./calendar.js?v=21.0";
-import { executeJarvisCommand, toggleJarvisSpeechMute, isJarvisMuted, speakJarvisVoice } from "./jarvis-engine.js?v=21.0";
-import { handleImageUpload } from "./scanner.js?v=21.0";
+import { state, getStudentPath, showLoading, hideLoading, escapeHtml } from "./state.js?v=21.4";
+import { getSessionDateKey, render } from "./calendar.js?v=21.4";
+import { executeJarvisCommand, toggleJarvisSpeechMute, isJarvisMuted, speakJarvisVoice } from "./jarvis-engine.js?v=21.4";
+import { handleImageUpload } from "./scanner.js?v=21.4";
 
 let selectedAiSpeechLang = "ar-TN";
 let aiSpeechRecognition = null;
@@ -107,7 +107,7 @@ export async function testAiModelConnection() {
   fb.style.display = "block";
   fb.style.background = "#f0f9ff";
   fb.style.color = "#0369a1";
-  fb.innerHTML = `⏳ Test de connexion avec le modèle <b>${modelToTest}</b>...`;
+  fb.innerHTML = `⏳ Test de connexion avec le modèle <b>${escapeHtml(modelToTest)}</b>...`;
 
   try {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${modelToTest}:generateContent?key=${key}`;
@@ -122,17 +122,17 @@ export async function testAiModelConnection() {
     if (res.ok) {
       fb.style.background = "#ecfdf5";
       fb.style.color = "#047857";
-      fb.innerHTML = `✅ <b>Connexion réussie !</b> Le modèle <code>${modelToTest}</code> fonctionne parfaitement.`;
+      fb.innerHTML = `✅ <b>Connexion réussie !</b> Le modèle <code>${escapeHtml(modelToTest)}</code> fonctionne parfaitement.`;
     } else {
       const errData = await res.json().catch(() => ({}));
       fb.style.background = "#fff1f2";
       fb.style.color = "#be123c";
-      fb.innerHTML = `❌ <b>Erreur (${res.status})</b> : ${errData.error?.message || "Le modèle n'a pas répondu ou le nom n'est pas supporté."}`;
+      fb.innerHTML = `❌ <b>Erreur (${res.status})</b> : ${escapeHtml(errData.error?.message || "Le modèle n'a pas répondu ou le nom n'est pas supporté.")}`;
     }
   } catch (err) {
     fb.style.background = "#fff1f2";
     fb.style.color = "#be123c";
-    fb.innerHTML = `❌ <b>Erreur réseau</b> : ${err.message}`;
+    fb.innerHTML = `❌ <b>Erreur réseau</b> : ${escapeHtml(err.message)}`;
   }
 }
 

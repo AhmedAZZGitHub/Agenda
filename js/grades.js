@@ -2,7 +2,7 @@
 // Gestion du Carnet Trimestriel, Calcul des Moyennes et Annales du Bac (2000 -> 2026)
 
 import { database, ref, set } from "./firebase-config.js";
-import { state, getStudentPath, getSubjectMeta } from "./state.js?v=21.0";
+import { state, getStudentPath, getSubjectMeta, escapeHtml, safeUrl } from "./state.js?v=21.4";
 
 export const bacSubjectsList = [
   { id: "math", manifestKey: "math", name: "Mathématiques", coef: 4 },
@@ -163,8 +163,8 @@ export function renderBacArchiveGrid() {
     displayedCount++;
 
     const localEntry = manifestData[year] || {};
-    const pdfUrl = savedInfo.customPdf || localEntry.sujet || (localEntry.principale?.pdf) || null;
-    const correcUrl = savedInfo.customCorrec || localEntry.correction || (localEntry.principale?.correc) || null;
+    const pdfUrl = safeUrl(savedInfo.customPdf) || localEntry.sujet || (localEntry.principale?.pdf) || null;
+    const correcUrl = safeUrl(savedInfo.customCorrec) || localEntry.correction || (localEntry.principale?.correc) || null;
 
     const card = document.createElement("div");
     card.className = `bac-exam-box ${isDone ? "is-done" : ""} ${isStarred ? "is-starred" : ""}`;
@@ -182,12 +182,12 @@ export function renderBacArchiveGrid() {
       <div style="display:flex; gap:6px; margin:8px 0; flex-wrap:wrap;">
         ${
           pdfUrl
-            ? `<a href="${pdfUrl}" target="_blank" class="btn-pdf-action">📄 Sujet PDF</a>`
+            ? `<a href="${escapeHtml(pdfUrl)}" target="_blank" class="btn-pdf-action">📄 Sujet PDF</a>`
             : `<button type="button" class="btn-action" style="padding:5px 9px; font-size:11px;" onclick="window.searchBacOnline('${sub.name}', '${year}', 'sujet')">🔍 Trouver Sujet</button>`
         }
         ${
           correcUrl
-            ? `<a href="${correcUrl}" target="_blank" class="btn-pdf-action btn-corr">✅ Corrigé</a>`
+            ? `<a href="${escapeHtml(correcUrl)}" target="_blank" class="btn-pdf-action btn-corr">✅ Corrigé</a>`
             : `<button type="button" class="btn-action" style="padding:5px 9px; font-size:11px;" onclick="window.searchBacOnline('${sub.name}', '${year}', 'corrige')">🔍 Trouver Corrigé</button>`
         }
       </div>
@@ -216,7 +216,7 @@ export function renderBacArchiveGrid() {
         <div style="font-size: 36px; margin-bottom: 8px;">🔍</div>
         <div style="font-weight: 800; font-size: 15px; color: var(--text);">Aucune épreuve ne correspond à vos filtres</div>
         <div style="font-size: 12.5px; color: var(--muted); margin-top: 4px; margin-bottom: 14px;">
-          ${searchQuery ? `Recherche : "<b>${searchQuery}</b>" • ` : ""}Filtre : <b>${filterLabels[bacArchiveFilter] || bacArchiveFilter}</b>
+          ${searchQuery ? `Recherche : "<b>${escapeHtml(searchQuery)}</b>" • ` : ""}Filtre : <b>${filterLabels[bacArchiveFilter] || bacArchiveFilter}</b>
         </div>
         <button type="button" class="btn-add" style="margin: 0 auto; padding: 8px 18px;" onclick="window.resetBacFilters()">
           🔄 Réinitialiser les filtres (Afficher tout)
@@ -336,14 +336,14 @@ export function buildTrimesterTable() {
       <td>
         <div style="display:flex; align-items:center; justify-content:center; gap:6px;">
           <input type="checkbox" title="Activer / Désactiver la note d'Oral/TP pour cette matière" ${hasOral ? "checked" : ""} ${state.isReadOnly ? "disabled" : ""} onchange="window.toggleOralOption('${sub.id}')" />
-          <input type="number" step="0.25" min="0" max="20" class="input grade-input" ${!hasOral ? "disabled style='opacity:0.35'" : ""} id="grade_oral_${sub.id}" value="${g.oral !== undefined && g.oral !== null ? g.oral : ""}" ${state.isReadOnly ? "disabled" : ""} oninput="window.saveTrimesterGradeInput('${sub.id}')" placeholder="--" />
+          <input type="number" step="0.25" min="0" max="20" class="input grade-input" ${!hasOral ? "disabled style='opacity:0.35'" : ""} id="grade_oral_${sub.id}" value="${g.oral !== undefined && g.oral !== null ? escapeHtml(g.oral) : ""}" ${state.isReadOnly ? "disabled" : ""} oninput="window.saveTrimesterGradeInput('${sub.id}')" placeholder="--" />
         </div>
       </td>
       <td>
-        <input type="number" step="0.25" min="0" max="20" class="input grade-input" id="grade_dc_${sub.id}" value="${g.dc !== undefined && g.dc !== null ? g.dc : ""}" ${state.isReadOnly ? "disabled" : ""} oninput="window.saveTrimesterGradeInput('${sub.id}')" placeholder="--" />
+        <input type="number" step="0.25" min="0" max="20" class="input grade-input" id="grade_dc_${sub.id}" value="${g.dc !== undefined && g.dc !== null ? escapeHtml(g.dc) : ""}" ${state.isReadOnly ? "disabled" : ""} oninput="window.saveTrimesterGradeInput('${sub.id}')" placeholder="--" />
       </td>
       <td>
-        <input type="number" step="0.25" min="0" max="20" class="input grade-input" id="grade_ds_${sub.id}" value="${g.ds !== undefined && g.ds !== null ? g.ds : ""}" ${state.isReadOnly ? "disabled" : ""} oninput="window.saveTrimesterGradeInput('${sub.id}')" placeholder="--" />
+        <input type="number" step="0.25" min="0" max="20" class="input grade-input" id="grade_ds_${sub.id}" value="${g.ds !== undefined && g.ds !== null ? escapeHtml(g.ds) : ""}" ${state.isReadOnly ? "disabled" : ""} oninput="window.saveTrimesterGradeInput('${sub.id}')" placeholder="--" />
       </td>
       <td style="font-weight:900; font-size:14px; color:${avg !== null ? (avg >= 10 ? "#059669" : "#dc2626") : "var(--muted)"};" id="sub_avg_${sub.id}">
         ${avg !== null ? avg.toFixed(2) : "--"}

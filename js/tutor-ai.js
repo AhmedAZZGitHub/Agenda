@@ -1,9 +1,9 @@
 // js/tutor-ai.js
 // Tuteur IA Éducatif Gemini Pro (Baccalauréat Tunisien) & Correction d'Exercices par Photo
 
-import { getAiModelName, getAiApiKey, cleanDuplicateWords, mergeTranscripts, VoiceTranscriber } from "./ai-assistant.js?v=21.0";
-import { state, showLoading, hideLoading } from "./state.js?v=21.0";
-import { ARABIC_METHODOLOGY_KNOWLEDGE } from "./arabic-knowledge.js?v=21.0";
+import { getAiModelName, getAiApiKey, cleanDuplicateWords, mergeTranscripts, VoiceTranscriber } from "./ai-assistant.js?v=21.4";
+import { state, showLoading, hideLoading, escapeHtml } from "./state.js?v=21.4";
+import { ARABIC_METHODOLOGY_KNOWLEDGE } from "./arabic-knowledge.js?v=21.4";
 
 let tutorChatHistory = [];
 let tutorAttachedImageBase64 = null;
@@ -115,7 +115,7 @@ export function renderTutorWelcomeMessage() {
   const userSection = state.currentUserProfile?.section || "Bac";
 
   const welcomeHtml = `
-    Bonjour <b>${userName}</b> ! 🎓 Je suis ton <b>Tuteur IA Éducatif</b> pour le <b>${userSection}</b>.
+    Bonjour <b>${escapeHtml(userName)}</b> ! 🎓 Je suis ton <b>Tuteur IA Éducatif</b> pour le <b>${escapeHtml(userSection)}</b>.
     <br><br>
     Je suis là pour t'aider à réussir ton Bac :
     <ul style="margin: 6px 0 6px 18px; padding: 0;">

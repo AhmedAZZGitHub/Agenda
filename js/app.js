@@ -2,21 +2,21 @@
 // Point d'Entrée Principal de l'Application
 
 import { auth, onAuthStateChanged } from "./firebase-config.js";
-import { state, setAppColorTheme, setDarkMode } from "./state.js?v=21.0";
-import { loadUserProfile, detachAllDataListeners, renderUserProfileBar, updateReadOnlyUI } from "./auth.js?v=21.0";
-import { render, updateBacCountdown, updateHomeStreak } from "./calendar.js?v=21.0";
-import { initBacArchiveTabs, switchTrimester } from "./grades.js?v=21.0";
+import { state, setAppColorTheme, setDarkMode } from "./state.js?v=21.4";
+import { loadUserProfile, detachAllDataListeners, renderUserProfileBar, updateReadOnlyUI } from "./auth.js?v=21.4";
+import { render, updateBacCountdown, updateHomeStreak } from "./calendar.js?v=21.4";
+import { initBacArchiveTabs, switchTrimester } from "./grades.js?v=21.4";
 
 // Import modules to register window bindings
-import "./maps.js?v=21.0";
-import "./scanner.js?v=21.0";
-import "./ai-assistant.js?v=21.0";
-import "./jarvis-engine.js?v=21.0";
-import "./admin.js?v=21.0";
-import "./tutor-ai.js?v=21.0";
-import "./repartition.js?v=21.0";
-import { initNotificationsSystem } from "./notifications.js?v=21.0";
-import { initGoalsSystem } from "./repartition.js?v=21.0";
+import "./maps.js?v=21.4";
+import "./scanner.js?v=21.4";
+import "./ai-assistant.js?v=21.4";
+import "./jarvis-engine.js?v=21.4";
+import "./admin.js?v=21.4";
+import "./tutor-ai.js?v=21.4";
+import "./repartition.js?v=21.4";
+import { initNotificationsSystem } from "./notifications.js?v=21.4";
+import { initGoalsSystem } from "./repartition.js?v=21.4";
 
 // Initialisation par défaut du modèle officiel Google Gemini
 try {
@@ -116,8 +116,9 @@ function initApp() {
   // Enregistrement proactif du Service Worker PWA
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker
-      .register("./sw.js?v=21.3")
+      .register("./sw.js?v=21.4")
       .then((reg) => {
+        reg.update();
         console.log("PWA Service Worker actif:", reg.scope);
       })
       .catch((err) => {

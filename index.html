@@ -24,33 +24,12 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@700;800;900&display=swap"
     rel="stylesheet" />
-  <script src="bac_manifest.js?v=21.2"></script>
+  <script src="bac_manifest.js?v=21.4"></script>
   <!-- LIBRAIRIE CARTOGRAPHIQUE INTERACTIVE LEAFLET -->
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script>
-    // Initialisation Service Worker pour PWA avec mise à jour immédiate
-    if ("serviceWorker" in navigator) {
-      window.addEventListener("load", () => {
-        navigator.serviceWorker.register("./sw.js?v=21.2").then((reg) => {
-          reg.update();
-          console.log("PWA Service Worker actif:", reg.scope);
-        }).catch((err) => {
-          console.warn("Erreur Service Worker:", err);
-        });
-      });
-    }
-    // Nettoyage proactif des anciens caches pour éviter tout blocage de version
-    if ("caches" in window) {
-      caches.keys().then((names) => {
-        names.forEach((name) => {
-          if (name !== "agenda-bac-v21.1") {
-            caches.delete(name);
-          }
-        });
-      });
-    }
-
+    // Le Service Worker est enregistré dans js/app.js ; il supprime lui-même les anciens caches (sw.js).
     // Gestion du bouton d'installation de l'App (Android / Chrome / PC / iOS)
     window.pwaDeferredPrompt = null;
     window.addEventListener("beforeinstallprompt", (e) => {
@@ -188,7 +167,7 @@
       if (viewImport) viewImport.style.display = tab === "import" ? "flex" : "none";
     };
   </script>
-  <link rel="stylesheet" href="css/styles.css?v=21.2" />
+  <link rel="stylesheet" href="css/styles.css?v=21.4" />
 </head>
 
 <body class="dark-mode">
@@ -284,10 +263,6 @@
             <div class="role-option" id="roleOpt_parent" onclick="window.selectRole('parent')">
               <span class="role-icon">👨‍👩‍👧</span>
               <span>Parent</span>
-            </div>
-            <div class="role-option" id="roleOpt_admin" onclick="window.selectRole('admin')">
-              <span class="role-icon">🛡️</span>
-              <span>Admin</span>
             </div>
           </div>
         </div>
@@ -2535,7 +2510,7 @@
 
 
   <!-- SCRIPT APPLICATION -->
-  <script type="module" src="js/app.js?v=21.2"></script>
+  <script type="module" src="js/app.js?v=21.4"></script>
 </body>
 
 </html>

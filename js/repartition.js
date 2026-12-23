@@ -2,9 +2,9 @@
 // Module Objectifs Multi-Échelles & Défis Tactiques (Jour / Mois / Séance)
 // Vue Répartition avec synchronisation Firebase & Moteur d'Alertes continu
 
-import { database, ref, set, update, remove, onValue, off } from "./firebase-config.js";
-import { state } from "./state.js?v=21.0";
-import { sendAppNotification, showInAppToast } from "./notifications.js?v=21.0";
+import { database, ref, set, update, remove, onValue } from "./firebase-config.js";
+import { state, escapeHtml, escapeJs } from "./state.js?v=21.4";
+import { sendAppNotification, showInAppToast } from "./notifications.js?v=21.4";
 
 // Cache des notifications déjà envoyées pour éviter le spam
 const sentGoalAlerts = new Set();
@@ -100,11 +100,9 @@ export function attachGoalsFirebaseListener(uid) {
  */
 export function detachGoalsFirebaseListener() {
   if (activeGoalsListener) {
-    try {
-      const uid = getGoalsUid();
-      const goalsRef = ref(database, `users/${uid}/repartition_goals`);
-      off(goalsRef, activeGoalsListener);
-    } catch (e) {}
+    // Fonction d'arrêt renvoyée par onValue() : coupe bien l'écoute de l'élève précédent,
+    // même si l'élève actif a déjà changé
+    activeGoalsListener();
     activeGoalsListener = null;
   }
 }
@@ -318,19 +316,19 @@ function createGoalCardElement(goal) {
       <div class="goal-progress-section percent-mode">
         <div class="progress-labels">
           <span class="progress-label-title">Progression</span>
-          <span class="progress-value-text" id="goalValText_${goal.id}">${pct}%</span>
+          <span class="progress-value-text" id="goalValText_${escapeHtml(goal.id)}">${pct}%</span>
         </div>
         <div class="goal-neon-bar-track">
-          <div class="goal-neon-bar-fill" id="goalBarFill_${goal.id}" style="width: ${pct}%;"></div>
+          <div class="goal-neon-bar-fill" id="goalBarFill_${escapeHtml(goal.id)}" style="width: ${pct}%;"></div>
         </div>
         <div class="goal-percent-slider-wrap">
           <input type="range" class="goal-slider" min="0" max="100" step="5" value="${pct}" 
-            oninput="window.handleGoalPercentInput('${goal.id}', this.value)"
-            onchange="window.handleGoalPercentCommit('${goal.id}', this.value)" />
+            oninput="window.handleGoalPercentInput('${escapeJs(goal.id)}', this.value)"
+            onchange="window.handleGoalPercentCommit('${escapeJs(goal.id)}', this.value)" />
           <div class="goal-quick-steps">
-            <button type="button" class="btn-step" onclick="window.adjustGoalPercent('${goal.id}', 25)">+25%</button>
-            <button type="button" class="btn-step" onclick="window.adjustGoalPercent('${goal.id}', 50)">+50%</button>
-            <button type="button" class="btn-step btn-step-full" onclick="window.adjustGoalPercent('${goal.id}', 100)">100% ★</button>
+            <button type="button" class="btn-step" onclick="window.adjustGoalPercent('${escapeJs(goal.id)}', 25)">+25%</button>
+            <button type="button" class="btn-step" onclick="window.adjustGoalPercent('${escapeJs(goal.id)}', 50)">+50%</button>
+            <button type="button" class="btn-step btn-step-full" onclick="window.adjustGoalPercent('${escapeJs(goal.id)}', 100)">100% ★</button>
           </div>
         </div>
       </div>
@@ -345,7 +343,7 @@ function createGoalCardElement(goal) {
       const activeClass = i <= currentStars ? "star-active" : "";
       starsHtml += `
         <button type="button" class="goal-star-btn ${activeClass}" 
-          onclick="window.handleGoalStarClick('${goal.id}', ${i})"
+          onclick="window.handleGoalStarClick('${escapeJs(goal.id)}', ${i})"
           title="${i}/${targetStars} étoiles">
           ★
         </button>
@@ -356,7 +354,7 @@ function createGoalCardElement(goal) {
       <div class="goal-progress-section stars-mode">
         <div class="progress-labels">
           <span class="progress-label-title">Maîtrise & validation</span>
-          <span class="progress-value-text" id="goalValText_${goal.id}">${currentStars} / ${targetStars} ★</span>
+          <span class="progress-value-text" id="goalValText_${escapeHtml(goal.id)}">${currentStars} / ${targetStars} ★</span>
         </div>
         <div class="goal-stars-row">
           ${starsHtml}
@@ -376,18 +374,18 @@ function createGoalCardElement(goal) {
       <div class="goal-progress-section time-mode">
         <div class="progress-labels">
           <span class="progress-label-title">Temps consacré</span>
-          <span class="progress-value-text" id="goalValText_${goal.id}">
+          <span class="progress-value-text" id="goalValText_${escapeHtml(goal.id)}">
             <b>${curFormatted}</b> / ${targetFormatted} (${pct}%)
           </span>
         </div>
         <div class="goal-neon-bar-track">
-          <div class="goal-neon-bar-fill" id="goalBarFill_${goal.id}" style="width: ${pct}%;"></div>
+          <div class="goal-neon-bar-fill" id="goalBarFill_${escapeHtml(goal.id)}" style="width: ${pct}%;"></div>
         </div>
         <div class="goal-time-quick-actions">
-          <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${goal.id}', 15)">+15 min</button>
-          <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${goal.id}', 30)">+30 min</button>
-          <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${goal.id}', 60)">+1h</button>
-          <button type="button" class="btn-time-step btn-step-full" onclick="window.addGoalMinutes('${goal.id}', ${targetMins - curMins})">Max ✓</button>
+          <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', 15)">+15 min</button>
+          <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', 30)">+30 min</button>
+          <button type="button" class="btn-time-step" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', 60)">+1h</button>
+          <button type="button" class="btn-time-step btn-step-full" onclick="window.addGoalMinutes('${escapeJs(goal.id)}', ${targetMins - curMins})">Max ✓</button>
         </div>
       </div>
     `;
@@ -402,7 +400,7 @@ function createGoalCardElement(goal) {
         ${statusBadgeHtml}
       </div>
       <div class="goal-actions-dropdown">
-        <button type="button" class="btn-goal-delete" onclick="window.confirmDeleteGoal('${goal.id}')" title="Supprimer cet objectif">
+        <button type="button" class="btn-goal-delete" onclick="window.confirmDeleteGoal('${escapeJs(goal.id)}')" title="Supprimer cet objectif">
           🗑️
         </button>
       </div>
@@ -412,7 +410,7 @@ function createGoalCardElement(goal) {
     <div class="goal-card-body">
       <label class="goal-check-label" title="${isDone ? 'Marquer comme non terminé' : 'Marquer comme accompli'}">
         <input type="checkbox" class="goal-checkbox" ${isDone ? "checked" : ""} 
-          onchange="window.handleGoalCheckToggle('${goal.id}', this.checked)" />
+          onchange="window.handleGoalCheckToggle('${escapeJs(goal.id)}', this.checked)" />
         <span class="goal-check-custom">
           <svg class="check-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="20 6 9 17 4 12"></polyline>
@@ -1011,16 +1009,6 @@ export function checkGoalsDeadlines() {
   if (shouldRerender) {
     renderGoals();
   }
-}
-
-function escapeHtml(str) {
-  if (!str) return "";
-  return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;");
 }
 
 // BINDINGS GLOBAUX SUR WINDOW POUR L'INTERFACE UTILISATEUR

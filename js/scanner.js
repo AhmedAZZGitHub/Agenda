@@ -3,8 +3,8 @@
 // GESTION PERSONNALISÉE DES GROUPES (TP/TD), DES OPTIONS ET RÈGLE STRICTE DE NON-RÉTROACTIVITÉ
 
 import { database, ref, set, update } from "./firebase-config.js";
-import { state, getStudentPath, showLoading, hideLoading, getMon, formatM, getSubjectMeta } from "./state.js?v=21.0";
-import { render } from "./calendar.js?v=21.0";
+import { state, getStudentPath, showLoading, hideLoading, getMon, formatM, getSubjectMeta, escapeHtml } from "./state.js?v=21.4";
+import { render } from "./calendar.js?v=21.4";
 
 let selectedScanFile = null;
 let pendingScannedSessions = [];
@@ -114,7 +114,7 @@ function updateScanFileBadge() {
   if (!badge) return;
   if (selectedScanFile) {
     const sizeKb = Math.round(selectedScanFile.size / 1024);
-    badge.innerHTML = `📄 <b>${selectedScanFile.name}</b> (${sizeKb} Ko) <span style="color:#10b981; margin-left:6px;">✓ Prêt</span>`;
+    badge.innerHTML = `📄 <b>${escapeHtml(selectedScanFile.name)}</b> (${sizeKb} Ko) <span style="color:#10b981; margin-left:6px;">✓ Prêt</span>`;
     badge.style.color = "var(--text)";
     badge.style.borderColor = "var(--primary)";
   } else {
@@ -353,7 +353,7 @@ Format des champs :
 export function openScanReviewModal(group, option) {
   const subtitle = document.getElementById("scanReviewSubtitle");
   if (subtitle) {
-    subtitle.innerHTML = `Séances extraites pour le <b>Groupe ${group}</b> avec l'option <b>${option}</b>. Décochez les séances indésirables :`;
+    subtitle.innerHTML = `Séances extraites pour le <b>Groupe ${escapeHtml(group)}</b> avec l'option <b>${escapeHtml(option)}</b>. Décochez les séances indésirables :`;
   }
 
   renderScanReviewList();
@@ -398,10 +398,10 @@ export function renderScanReviewList() {
       <div style="flex: 1; display:flex; justify-content:space-between; align-items:center;">
         <div>
           <div style="font-weight: 800; font-size: 13px; color: var(--text);">
-            ${meta.ico} ${item.sub}
+            ${meta.ico} ${escapeHtml(item.sub)}
           </div>
           <div style="font-size: 11px; color: var(--muted); font-weight: 600;">
-            ${dayName} • ${timeStr} • ${item.type}
+            ${dayName} • ${timeStr} • ${escapeHtml(item.type)}
           </div>
         </div>
         <span class="tag-meta" style="background:var(--primary); color:white; font-size:10px;">${dayName.substring(0, 3)}</span>
