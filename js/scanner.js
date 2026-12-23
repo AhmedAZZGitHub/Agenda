@@ -3,9 +3,9 @@
 // GESTION PERSONNALISÉE DES GROUPES (TP/TD), DES OPTIONS ET RÈGLE STRICTE DE NON-RÉTROACTIVITÉ
 
 import { database, ref, set, update } from "./firebase-config.js";
-import { askGemini, getAiApiKey, prepareImage } from "./gemini.js?v=21.6";
-import { state, getStudentPath, showLoading, hideLoading, getMon, formatM, getSubjectMeta, escapeHtml } from "./state.js?v=21.6";
-import { render } from "./calendar.js?v=21.6";
+import { askGemini, getAiApiKey, prepareImage } from "./gemini.js?v=21.7";
+import { state, getStudentPath, showLoading, hideLoading, getMon, formatM, getSubjectMeta, escapeHtml } from "./state.js?v=21.7";
+import { render } from "./calendar.js?v=21.7";
 
 let selectedScanFile = null;
 let pendingScannedSessions = [];

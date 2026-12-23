@@ -2,7 +2,7 @@
 // Console d'Administration, Validation des Comptes et Annonces Globales
 
 import { database, auth, ref, get, set, update, remove, onValue, sendPasswordResetEmail } from "./firebase-config.js";
-import { state, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.6";
+import { state, showLoading, hideLoading, escapeHtml, escapeJs } from "./state.js?v=21.7";
 
 const ROLE_LABELS = { student: "ÉLÈVE", parent: "PARENT", admin: "ADMIN" };
 

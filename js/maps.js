@@ -1,7 +1,7 @@
 // js/maps.js
 // Gestion des Cartes Interactives Leaflet pour les cours particuliers et Navigation GPS
 
-import { state, getSubjectMeta, formatM, escapeHtml } from "./state.js?v=21.6";
+import { state, getSubjectMeta, formatM, escapeHtml } from "./state.js?v=21.7";
 
 let pickerMap = null;
 let pickerMarker = null;

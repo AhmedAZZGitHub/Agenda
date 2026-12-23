@@ -13,8 +13,8 @@ import {
   escapeJs,
   showLoading,
   hideLoading,
-} from "./state.js?v=21.6";
-import { renderDetailSessionMap, initEditPickerMap } from "./maps.js?v=21.6";
+} from "./state.js?v=21.7";
+import { renderDetailSessionMap, initEditPickerMap } from "./maps.js?v=21.7";
 
 let activeDetailSessionId = null;
 let activeDetailSessionDate = null;
